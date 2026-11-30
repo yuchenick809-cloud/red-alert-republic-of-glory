@@ -1,0 +1,24 @@
+{
+  "name": "red-alert-republic-of-glory",
+  "version": "1.0.0",
+  "description": "《红色警戒2：共和国之辉》HD 复刻版 — 支持 Windows/Mac 局域网跨机联机对战",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:server": "tsx watch server/index.ts",
+    "build": "vite build && tsc --noEmit",
+    "start": "tsx server/index.ts",
+    "start:prod": "vite build && tsx server/index.ts",
+    "test": "tsx tests/engine.test.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.18.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  }
+}
