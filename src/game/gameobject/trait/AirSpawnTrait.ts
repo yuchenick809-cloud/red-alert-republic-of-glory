@@ -145,6 +145,22 @@ export class AirSpawnTrait implements NotifyDestroy, NotifyOwnerChange, NotifySp
                             missile.dispose();
                             const offset = Coords.vecGroundToWorld(FacingUtil.toMapCoords(missile.direction).multiplyScalar(1));
                             const detonationPos = launch.targetWorldPos.clone().add(offset);
+                            if (missileRules.swarmSpread) {
+                                const slot = Math.abs(missile.id ?? 0) % 5;
+                                const s = missileRules.swarmSpread;
+                                const spreadOffsets: [number, number][] = [
+                                    [0, 0],
+                                    [s, s * 0.6],
+                                    [-s, s * 0.6],
+                                    [s * 0.7, -s],
+                                    [-s * 0.7, -s],
+                                ];
+                                const [ox, oy] = spreadOffsets[slot];
+                                const candidate = detonationPos.clone().add(Coords.tile3dToWorld(ox, oy, 0));
+                                if (world.map.isWithinHardBounds(candidate)) {
+                                    detonationPos.copy(candidate);
+                                }
+                            }
                             const targetZone = world.map.getTileZone(launch.targetTile);
                             launch.warhead.detonate(world, launch.damage, launch.targetTile, launch.targetBridge?.tileElevation ?? 0, detonationPos, targetZone, launch.targetBridge ? CollisionType.OnBridge : CollisionType.None, launch.target, { player: missile.owner, obj: gameObject, weapon: undefined } as any, SpecialWarheadType.None);
                         }
@@ -208,6 +224,10 @@ export class AirSpawnTrait implements NotifyDestroy, NotifyOwnerChange, NotifySp
                 else if (launcher.rules.spawns === rules.general.dMisl.type) {
                     warheadType = isElite ? rules.combatDamage.dMislEliteWarhead : rules.combatDamage.dMislWarhead;
                     damage = isElite ? rules.general.dMisl.eliteDamage : rules.general.dMisl.damage;
+                }
+                else if (launcher.rules.spawns === rules.general.droneSwarm.type) {
+                    warheadType = isElite ? rules.combatDamage.droneSwarmEliteWarhead : rules.combatDamage.droneSwarmWarhead;
+                    damage = isElite ? rules.general.droneSwarm.eliteDamage : rules.general.droneSwarm.damage;
                 }
                 else {
                     throw new Error(`Unhandled missile type "${launcher.rules.spawns}"`);

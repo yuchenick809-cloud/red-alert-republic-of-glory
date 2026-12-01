@@ -8,6 +8,7 @@ import { ParadropRules } from './general/ParadropRules';
 import { LightningStormRules } from './general/LightningStormRules';
 import { V3RocketRules } from './general/V3RocketRules';
 import { DMislRules } from './general/DMislRules';
+import { DroneSwarmRules } from './general/DroneSwarmRules';
 import { HoverRules } from './general/HoverRules';
 import { clamp } from '@/util/math';
 export enum PrereqCategory {
@@ -92,6 +93,7 @@ export class GeneralRules {
     public treeStrength!: number;
     public crew!: CrewRules;
     public dMisl!: DMislRules;
+    public droneSwarm!: DroneSwarmRules;
     public hover!: HoverRules;
     public lightningStorm!: LightningStormRules;
     public paradrop!: ParadropRules;
@@ -120,6 +122,7 @@ export class GeneralRules {
         this.crew = new CrewRules().readIni(ini);
         this.defaultMirageDisguises = ini.getArray('DefaultMirageDisguises');
         this.dMisl = new DMislRules().readIni(ini);
+        this.droneSwarm = new DroneSwarmRules().readIni(ini);
         this.dropPodWeapon = ini.getString('DropPodWeapon');
         this.engineer = ini.getString('Engineer');
         this.engineerCaptureLevel = ini.getFixed('EngineerCaptureLevel', 0.25);
@@ -180,6 +183,8 @@ export class GeneralRules {
                 return this.v3Rocket;
             case this.dMisl.type:
                 return this.dMisl;
+            case this.droneSwarm.type:
+                return this.droneSwarm;
             default:
                 throw new Error(`Unsupported missile type "${type}"`);
         }

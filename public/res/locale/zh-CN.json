@@ -1,5 +1,8 @@
 {
     "gui:ok": "确定",
+    "Name:J35": "歼-35隐身战机",
+    "Name:DRONESWRM": "无人机打击群",
+    "Name:FPVDRONE": "巡飞爆破无人机",
     "txt_copyright": "© 2025 红色警戒2：共和国之辉 HD (GPL-3.0 开源引擎)",
     "gui:wwbrand": "原版资产本地运行 · 支持 Windows ↔ macOS 跨机局域网联机",
     "gui:loadingex": "加载中...",

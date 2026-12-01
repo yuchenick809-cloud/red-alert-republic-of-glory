@@ -24,6 +24,7 @@ import { ResourceLoader } from './engine/ResourceLoader';
 import { ImageContext } from './gui/component/ImageContext';
 import { ConsoleVars } from './ConsoleVars';
 import { GeneralOptions } from './gui/screen/options/GeneralOptions';
+import { CustomUnitsPack } from './engine/customUnits/CustomUnitsPack';
 import { FullScreen } from './gui/FullScreen';
 import { browserFileSystemAccess } from './engine/gameRes/browserFileSystemAccess';
 import type { TestToolRuntimeContext } from './tools/TestToolSupport';
@@ -240,6 +241,7 @@ export class Application {
         console.log('[Application] First 20 keys in Strings:', this.strings.getKeys().slice(0, 20));
     }
     private overlayModCsfStrings(): void {
+        CustomUnitsPack.registerStrings(this.strings);
         if (!Engine.vfs) {
             return;
         }
@@ -268,7 +270,7 @@ export class Application {
                 if (isNewKey || isModContentOverride) {
                     let cleanVal = rawVal;
                     if (key === 'stt:playersidecuba' && cleanVal.includes('???')) {
-                        cleanVal = '中国拥有全面强化的海陆空精锐部队与高速两栖采矿车，建造复兴军旗后可解锁全系终极单位。';
+                        cleanVal = '中国拥有歼-35隐身战机、全面强化的海陆精锐部队与高速两栖采矿车，建造复兴军旗后可解锁全系终极单位。';
                     }
                     this.strings.setValue(key, cleanVal);
                     appliedCount++;

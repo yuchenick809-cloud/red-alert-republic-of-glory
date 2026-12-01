@@ -17,8 +17,10 @@ interface MissileRules {
     acceleration: number;
     lazyCurve: boolean;
     bodyLength: number;
+    swarmSpread?: number;
 }
 interface GameObject {
+    id?: number;
     position: {
         worldPosition: Vector3;
     };
@@ -76,8 +78,25 @@ export class MissileLocomotor {
         const lastWaypoint = waypoints[waypoints.length - 1];
         const bridge = this.game.map.tileOccupation.getBridgeOnTile(lastWaypoint.tile);
         const tileZ = lastWaypoint.tile.z + (bridge?.tileElevation ?? 0);
-        this.targetPosition = Coords.tile3dToWorld(lastWaypoint.tile.rx + 0.5, lastWaypoint.tile.ry + 0.5, tileZ);
-        this.cruiseAltitude = Coords.tileHeightToWorld(tileZ) + this.missileRules.altitude;
+        let ox = 0;
+        let oy = 0;
+        if (this.missileRules.swarmSpread) {
+            const slot = Math.abs(gameObject.id ?? 0) % 5;
+            const s = this.missileRules.swarmSpread;
+            const spreadOffsets: [number, number][] = [
+                [0, 0],
+                [s, s * 0.6],
+                [-s, s * 0.6],
+                [s * 0.7, -s],
+                [-s * 0.7, -s],
+            ];
+            [ox, oy] = spreadOffsets[slot];
+        }
+        const candidatePos = Coords.tile3dToWorld(lastWaypoint.tile.rx + 0.5 + ox, lastWaypoint.tile.ry + 0.5 + oy, tileZ);
+        this.targetPosition = this.game.map.isWithinHardBounds(candidatePos)
+            ? candidatePos
+            : Coords.tile3dToWorld(lastWaypoint.tile.rx + 0.5, lastWaypoint.tile.ry + 0.5, tileZ);
+        this.cruiseAltitude = Coords.tileHeightToWorld(tileZ) + this.missileRules.altitude + (this.missileRules.swarmSpread ? ((Math.abs(gameObject.id ?? 0) % 5) - 2) * 18 : 0);
         return lastWaypoint;
     }
     onNewWaypoint(gameObject: GameObject, waypoint: Waypoint, waypointIndex: number): void {

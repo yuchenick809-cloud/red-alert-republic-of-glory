@@ -20,6 +20,7 @@ import * as stringUtils from '../util/string';
 import { MapList } from './MapList';
 import { HvaFile } from '../data/HvaFile';
 import { MixinRulesType } from '../game/ini/MixinRulesType';
+import { CustomUnitsPack } from './customUnits/CustomUnitsPack';
 import { AppLogger } from '../util/logger';
 type AppLoggerType = typeof AppLogger;
 interface TheaterSettings {
@@ -357,8 +358,9 @@ export class Engine {
             throw new Error(`Rules "${this.customRulesFileName}" not found`);
         if (!artCustom)
             throw new Error(`Art "${this.customArtFileName}" not found`);
-        this.art = artBase.clone().mergeWith(artCustom);
-        this.rules = rulesBase.clone().mergeWith(rulesCustom);
+        CustomUnitsPack.ensureRegistered(this.vfs, this.palettes, this.images, this.voxels, this.voxelAnims);
+        this.art = artBase.clone().mergeWith(artCustom).mergeWith(CustomUnitsPack.getArtIni());
+        this.rules = rulesBase.clone().mergeWith(rulesCustom).mergeWith(CustomUnitsPack.getRulesIni());
         console.log('current custom rules', rulesCustom);
         this.ai = aiBase;
         this.modHash = this.computeModHash();
@@ -398,6 +400,7 @@ export class Engine {
             crc.append(this.vfs.openFile(fileName).getBytes());
         }
         crc.append(stringUtils.binaryStringToUint8Array(this.getVersion()));
+        crc.append(stringUtils.binaryStringToUint8Array(CustomUnitsPack.HASH_SIGNATURE));
         return crc.get();
     }
     static getRules(): IniFile {

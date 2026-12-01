@@ -141,10 +141,14 @@ interface RulesEngine {
         dMisl: {
             type: string;
         };
+        droneSwarm: {
+            type: string;
+        };
     };
     combatDamage: {
         v3Warhead: string;
         dMislWarhead: string;
+        droneSwarmWarhead: string;
     };
 }
 const ARCING_PROJECTILE_SPEED = 50;
@@ -187,6 +191,9 @@ export class Weapon {
         }
         else if ((gameObject as any).rules.spawns === rulesEngine.general.dMisl.type) {
             warheadName = rulesEngine.combatDamage.dMislWarhead;
+        }
+        else if ((gameObject as any).rules.spawns === rulesEngine.general.droneSwarm.type) {
+            warheadName = rulesEngine.combatDamage.droneSwarmWarhead;
         }
         else {
             if (!(gameObject as any).rules.spawns) {

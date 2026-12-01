@@ -6,6 +6,8 @@ export class CombatDamageRules {
     private deathWeapon: string = '';
     private dMislEliteWarhead: string = '';
     private dMislWarhead: string = '';
+    public droneSwarmEliteWarhead: string = 'DroneSwarmEWH';
+    public droneSwarmWarhead: string = 'DroneSwarmWH';
     private flameDamage: string = '';
     private ironCurtainDuration: number = 0;
     private ivanDamage: number = 0;
@@ -23,6 +25,8 @@ export class CombatDamageRules {
         this.deathWeapon = ini.getString("DeathWeapon");
         this.dMislEliteWarhead = ini.getString("DMislEliteWarhead");
         this.dMislWarhead = ini.getString("DMislWarhead");
+        this.droneSwarmEliteWarhead = ini.getString("DroneSwarmEliteWarhead") || "DroneSwarmEWH";
+        this.droneSwarmWarhead = ini.getString("DroneSwarmWarhead") || "DroneSwarmWH";
         this.flameDamage = ini.getString("FlameDamage");
         this.ironCurtainDuration = ini.getNumber("IronCurtainDuration");
         this.ivanDamage = ini.getNumber("IvanDamage");

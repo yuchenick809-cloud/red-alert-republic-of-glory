@@ -50,6 +50,14 @@ export class VirtualFileSystem {
             this.logger.info(`Added archive "${name}" to VFS`);
         }
     }
+    prependArchive(archive: Archive, name: string): void {
+        if (this.allArchives.has(name)) {
+            this.removeArchive(name);
+        }
+        this.allArchives.set(name, archive);
+        this.archivesByPriority.unshift(archive);
+        this.logger.info(`Prepended high-priority archive "${name}" to VFS`);
+    }
     hasArchive(name: string): boolean {
         return this.allArchives.has(name);
     }
