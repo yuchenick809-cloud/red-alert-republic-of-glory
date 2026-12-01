@@ -2,7 +2,7 @@ import { BUILDINGS, UNITS } from '../shared/catalog';
 import type { BuildTab, BuildingEntity, PlayerCommand, StateSnapshot, SuperweaponType, UnitEntity } from '../shared/types';
 import type { AudioEngine } from './AudioEngine';
 import type { MinimapRenderer } from './MinimapRenderer';
-import type { IsometricRenderer } from './Renderer';
+import type { IsometricRenderer } from './Renderer3D';
 
 export type CursorMode = 'normal' | 'attack_move' | 'repair' | 'sell' | 'place' | 'superweapon';
 
@@ -95,25 +95,16 @@ export class InputController {
   }
 
   public updateCamera(dt: number): void {
-    const panSpeed = 620 / this.renderer.camera.zoom;
+    const panSpeed = 620;
     let dx = 0;
     let dy = 0;
-    if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) dy -= 1;
-    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) dy += 1;
-    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) dx -= 1;
-    if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) dx += 1;
-    // Wait: A/S/D are RTS hotkeys when units are selected! Let's use Arrow keys + Middle-Mouse-Drag + Minimap + WASD only if Shift or no unit hotkey conflict -> Actually Arrows + Right/Middle drag + Minimap is super clean; let's bind Arrow keys & IJKL for keyboard pan so A (attack-move), S (stop), D (deploy) work instantaneously like classic RA2!
-    dx = 0;
-    dy = 0;
     if (this.keysDown.has('ArrowUp')) dy -= 1;
     if (this.keysDown.has('ArrowDown')) dy += 1;
     if (this.keysDown.has('ArrowLeft')) dx -= 1;
     if (this.keysDown.has('ArrowRight')) dx += 1;
 
     if (dx !== 0 || dy !== 0) {
-      this.renderer.camera.x += dx * panSpeed * dt;
-      this.renderer.camera.y += dy * panSpeed * dt;
-      this.renderer.clampCamera();
+      this.renderer.panByScreenDelta(dx * panSpeed * dt, dy * panSpeed * dt);
     }
   }
 
@@ -155,11 +146,11 @@ export class InputController {
 
     window.addEventListener('mousemove', (e) => {
       if (this.isPanning) {
-        const dx = (e.clientX - this.panStartX) / this.renderer.camera.zoom;
-        const dy = (e.clientY - this.panStartY) / this.renderer.camera.zoom;
-        this.renderer.camera.x = this.camStartX - dx;
-        this.renderer.camera.y = this.camStartY - dy;
-        this.renderer.clampCamera();
+        const dx = e.clientX - this.panStartX;
+        const dy = e.clientY - this.panStartY;
+        this.panStartX = e.clientX;
+        this.panStartY = e.clientY;
+        this.renderer.panByScreenDelta(-dx, -dy);
         return;
       }
 

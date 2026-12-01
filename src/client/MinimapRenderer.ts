@@ -1,5 +1,5 @@
 import type { StateSnapshot, TileData } from '../shared/types';
-import type { IsometricRenderer } from './Renderer';
+import type { IsometricRenderer } from './Renderer3D';
 
 // ============================================================
 // Interactive Red Alert 2 Tactical Radar Minimap
@@ -145,22 +145,18 @@ export class MinimapRenderer {
     }
 
     // Current Camera Viewport Diamond!
-    const rect = renderer.canvas.getBoundingClientRect();
-    const hw = rect.width / 2 / renderer.camera.zoom;
-    const hh = rect.height / 2 / renderer.camera.zoom;
-    const c1 = renderer.worldToTile(renderer.camera.x - hw, renderer.camera.y - hh);
-    const c2 = renderer.worldToTile(renderer.camera.x + hw, renderer.camera.y - hh);
-    const c3 = renderer.worldToTile(renderer.camera.x + hw, renderer.camera.y + hh);
-    const c4 = renderer.worldToTile(renderer.camera.x - hw, renderer.camera.y + hh);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(c1.x * sx, c1.y * sy);
-    ctx.lineTo(c2.x * sx, c2.y * sy);
-    ctx.lineTo(c3.x * sx, c3.y * sy);
-    ctx.lineTo(c4.x * sx, c4.y * sy);
-    ctx.closePath();
-    ctx.stroke();
+    const corners = renderer.getViewportCornerTiles();
+    if (corners.length === 4) {
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x * sx, corners[0].y * sy);
+      ctx.lineTo(corners[1].x * sx, corners[1].y * sy);
+      ctx.lineTo(corners[2].x * sx, corners[2].y * sy);
+      ctx.lineTo(corners[3].x * sx, corners[3].y * sy);
+      ctx.closePath();
+      ctx.stroke();
+    }
   }
 
   public screenToTile(clientX: number, clientY: number): { x: number; y: number } {

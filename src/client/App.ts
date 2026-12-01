@@ -26,10 +26,11 @@ import type {
   TileData,
 } from '../shared/types';
 import { AudioEngine } from './AudioEngine';
+import { cameoGenerator } from './CameoGenerator';
 import { InputController } from './InputController';
 import { MinimapRenderer } from './MinimapRenderer';
 import { NetworkClient } from './NetworkClient';
-import { IsometricRenderer } from './Renderer';
+import { IsometricRenderer } from './Renderer3D';
 
 type ScreenName = 'menu' | 'skirmish' | 'campaign' | 'lan_browser' | 'lan_room' | 'codex' | 'playing';
 
@@ -85,6 +86,7 @@ export class RedAlertApp {
   private lastUiSyncTs = 0;
   private victoryShown = false;
   private codexFilter: CampId | 'all' = 'china';
+  private lastBuildGridKey = '';
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -912,38 +914,48 @@ export class RedAlertApp {
           </div>
 
           <h3 style="color:var(--ra-gold); margin:10px 0;">作战单位 (${unitList.length})</h3>
-          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px; margin-bottom:20px;">
+          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:10px; margin-bottom:20px;">
             ${unitList
-              .map(
-                (u) => `
-              <div class="ra-panel" style="padding:11px; border-left:4px solid ${u.iconColor};">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <strong>${u.name}</strong>
-                  <span style="color:var(--ra-gold); font-family:monospace;">$${u.cost}</span>
+              .map((u) => {
+                const thumbColor = this.codexFilter === 'allies' ? '#1e88e5' : this.codexFilter === 'soviets' ? '#c62828' : '#e53935';
+                const img = cameoGenerator.getCameo(u.id, thumbColor, this.codexFilter === 'all' ? u.camps[0] : this.codexFilter);
+                return `
+              <div class="ra-panel" style="padding:10px; border-left:4px solid ${u.iconColor}; display:flex; gap:10px; align-items:flex-start;">
+                ${img ? `<img src="${img}" style="width:76px; height:56px; border-radius:4px; border:1px solid #485364; flex-shrink:0; object-fit:cover;" />` : ''}
+                <div style="flex:1; min-width:0;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>${u.name}</strong>
+                    <span style="color:var(--ra-gold); font-family:monospace;">$${u.cost}</span>
+                  </div>
+                  <div style="font-size:11px; color:var(--ra-muted); margin:2px 0 4px;">HP:${u.maxHp} · 速度:${u.speed} · 护甲:${u.armor} ${u.weapon ? `· 火力:${u.weapon.damage}` : ''}</div>
+                  <div style="font-size:11.5px; color:#d0d8e2; line-height:1.38;">${u.description}</div>
                 </div>
-                <div style="font-size:11px; color:var(--ra-muted); margin:2px 0 6px;">HP:${u.maxHp} · 速度:${u.speed} · 护甲:${u.armor} ${u.weapon ? `· 火力:${u.weapon.damage}` : ''}</div>
-                <div style="font-size:12px; color:#d0d8e2; line-height:1.4;">${u.description}</div>
               </div>
-            `
-              )
+            `;
+              })
               .join('')}
           </div>
 
           <h3 style="color:var(--ra-gold); margin:10px 0;">建筑与防御设施 (${bldList.length})</h3>
-          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:10px;">
+          <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(290px, 1fr)); gap:10px;">
             ${bldList
-              .map(
-                (b) => `
-              <div class="ra-panel" style="padding:11px; border-left:4px solid ${b.iconColor};">
-                <div style="display:flex; justify-content:space-between; align-items:center;">
-                  <strong>${b.name}</strong>
-                  <span style="color:var(--ra-gold); font-family:monospace;">$${b.cost}</span>
+              .map((b) => {
+                const thumbColor = this.codexFilter === 'allies' ? '#1e88e5' : this.codexFilter === 'soviets' ? '#c62828' : '#e53935';
+                const img = cameoGenerator.getCameo(b.id, thumbColor, this.codexFilter === 'all' ? b.camps[0] : this.codexFilter);
+                return `
+              <div class="ra-panel" style="padding:10px; border-left:4px solid ${b.iconColor}; display:flex; gap:10px; align-items:flex-start;">
+                ${img ? `<img src="${img}" style="width:76px; height:56px; border-radius:4px; border:1px solid #485364; flex-shrink:0; object-fit:cover;" />` : ''}
+                <div style="flex:1; min-width:0;">
+                  <div style="display:flex; justify-content:space-between; align-items:center;">
+                    <strong>${b.name}</strong>
+                    <span style="color:var(--ra-gold); font-family:monospace;">$${b.cost}</span>
+                  </div>
+                  <div style="font-size:11px; color:var(--ra-muted); margin:2px 0 4px;">HP:${b.maxHp} · 电力:${b.power >= 0 ? `+${b.power}` : b.power} ${b.weapon ? `· 射程:${b.weapon.range}` : ''}</div>
+                  <div style="font-size:11.5px; color:#d0d8e2; line-height:1.38;">${b.description}</div>
                 </div>
-                <div style="font-size:11px; color:var(--ra-muted); margin:2px 0 6px;">HP:${b.maxHp} · 电力:${b.power >= 0 ? `+${b.power}` : b.power} ${b.weapon ? `· 射程:${b.weapon.range}` : ''}</div>
-                <div style="font-size:12px; color:#d0d8e2; line-height:1.4;">${b.description}</div>
               </div>
-            `
-              )
+            `;
+              })
               .join('')}
           </div>
         </div>
@@ -995,6 +1007,7 @@ export class RedAlertApp {
     this.processedEffectIds.clear();
     this.chatLog = [];
     this.activeTab = 'structures';
+    this.lastBuildGridKey = '';
 
     const cfg = this.activeConfig!;
     const map = MAPS[cfg.mapId] ?? MAPS.arctic_circle;
@@ -1241,6 +1254,7 @@ export class RedAlertApp {
       if (d.scorch !== undefined) tile.scorch = d.scorch;
     }
     this.minimap?.markTerrainDirty();
+    this.renderer?.markTilesDirty();
   }
 
   private decodeFogFromSnapshot(snap: StateSnapshot): void {
@@ -1335,6 +1349,7 @@ export class RedAlertApp {
     }
     this.input?.destroy();
     this.input = null;
+    this.renderer?.dispose();
     this.renderer = null;
     this.minimap = null;
   }
@@ -1446,67 +1461,76 @@ export class RedAlertApp {
             );
 
       const q = me.queues[this.activeTab];
-      if (items.length === 0) {
-        grid.innerHTML = `<div style="grid-column:1/-1; padding:14px 6px; font-size:12px; color:var(--ra-muted); text-align:center;">
-          ${this.activeTab === 'structures' ? '请先选中基地车按 D 展开建造厂！' : this.activeTab === 'infantry' ? '请先建造「兵营」' : this.activeTab === 'vehicles' ? '请先建造「战车工厂 / 船坞 / 空指部」' : '请先建造兵营或雷达解锁防御建筑'}
-        </div>`;
-      } else {
-        grid.innerHTML = items
-          .map((item) => {
-            const isCur = q?.defId === item.id;
-            const isReady = Boolean(isCur && q?.ready);
-            const prog = isCur ? Math.round((q?.progress ?? 0) * 100) : 0;
-            const queuedCount =
-              (isCur ? 1 : 0) +
-              (this.activeTab === 'infantry' || this.activeTab === 'vehicles'
-                ? me.unitQueueBacklog[this.activeTab].filter((id) => id === item.id).length
-                : 0);
-            const badgeText = isReady ? '就绪!' : q?.paused && isCur ? '暂停' : queuedCount > 0 ? (isCur ? `${prog}%${queuedCount > 1 ? ` ×${queuedCount}` : ''}` : `×${queuedCount}`) : '';
-            return `
-              <div class="sb-cameo ${isReady ? 'ready' : isCur ? 'building' : ''}" data-def="${item.id}">
-                <div class="sb-cameo-top">
-                  <span class="sb-cameo-chip" style="background:${item.iconColor};"></span>
-                  <span class="sb-cameo-cost">$${item.cost}</span>
+      const backlogKey =
+        this.activeTab === 'infantry' || this.activeTab === 'vehicles'
+          ? me.unitQueueBacklog[this.activeTab].join(',')
+          : '';
+      const gridKey = `${this.activeTab}|${items.map((x) => x.id).join(',')}|${q?.defId ?? ''}:${Math.round((q?.progress ?? 0) * 100)}:${q?.ready ? 1 : 0}:${q?.paused ? 1 : 0}|${backlogKey}`;
+      if (gridKey !== this.lastBuildGridKey) {
+        this.lastBuildGridKey = gridKey;
+        if (items.length === 0) {
+          grid.innerHTML = `<div style="grid-column:1/-1; padding:14px 6px; font-size:12px; color:var(--ra-muted); text-align:center;">
+            ${this.activeTab === 'structures' ? '请先选中基地车按 D 展开建造厂！' : this.activeTab === 'infantry' ? '请先建造「兵营」' : this.activeTab === 'vehicles' ? '请先建造「战车工厂 / 船坞 / 空指部」' : '请先建造兵营或雷达解锁防御建筑'}
+          </div>`;
+        } else {
+          grid.innerHTML = items
+            .map((item) => {
+              const isCur = q?.defId === item.id;
+              const isReady = Boolean(isCur && q?.ready);
+              const prog = isCur ? Math.round((q?.progress ?? 0) * 100) : 0;
+              const queuedCount =
+                (isCur ? 1 : 0) +
+                (this.activeTab === 'infantry' || this.activeTab === 'vehicles'
+                  ? me.unitQueueBacklog[this.activeTab].filter((id) => id === item.id).length
+                  : 0);
+              const badgeText = isReady ? '就绪!' : q?.paused && isCur ? '暂停' : queuedCount > 0 ? (isCur ? `${prog}%${queuedCount > 1 ? ` ×${queuedCount}` : ''}` : `×${queuedCount}`) : '';
+              const cameoImg = cameoGenerator.getCameo(item.id, me.color, me.camp);
+              return `
+                <div class="sb-cameo ${isReady ? 'ready' : isCur ? 'building' : ''}" data-def="${item.id}">
+                  ${cameoImg ? `<img class="sb-cameo-img" src="${cameoImg}" alt="${item.name}" />` : ''}
+                  <div class="sb-cameo-overlay">
+                    <span class="sb-cameo-name">${item.name}</span>
+                    <span class="sb-cameo-cost">$${item.cost}</span>
+                  </div>
+                  ${badgeText ? `<span class="sb-cameo-badge">${badgeText}</span>` : ''}
+                  ${isCur ? `<div class="sb-cameo-progress" style="width:${prog}%;"></div>` : ''}
                 </div>
-                <div class="sb-cameo-name">${item.name}</div>
-                ${badgeText ? `<span class="sb-cameo-badge">${badgeText}</span>` : ''}
-                ${isCur ? `<div class="sb-cameo-progress" style="width:${prog}%;"></div>` : ''}
-              </div>
-            `;
-          })
-          .join('');
+              `;
+            })
+            .join('');
 
-        grid.querySelectorAll<HTMLElement>('.sb-cameo').forEach((card) => {
-          const defId = card.dataset.def!;
-          card.onmouseenter = () => {
-            this.hoveredDefId = defId;
-            const d = BUILDINGS[defId] ?? UNITS[defId];
-            const tip = document.getElementById('sb-tooltip');
-            if (tip && d) tip.innerHTML = `<strong style="color:var(--ra-gold);">${d.name} ($${d.cost})</strong> — ${d.description}`;
-          };
-          card.onclick = (e) => {
-            this.audio.unlock();
-            this.audio.playSfx('click');
-            const curQ = me.queues[this.activeTab];
-            if (curQ && curQ.defId === defId && curQ.ready) {
-              this.input?.startBuildingPlacement(defId);
-            } else {
-              this.dispatchCommand({ type: 'queue_start', defId, count: e.shiftKey ? 5 : 1 });
-            }
-          };
-          card.oncontextmenu = (e) => {
-            e.preventDefault();
-            this.audio.playSfx('click');
-            const curQ = me.queues[this.activeTab];
-            if (curQ && curQ.defId === defId) {
-              if (!curQ.paused && !curQ.ready) {
-                this.dispatchCommand({ type: 'queue_pause', tab: this.activeTab });
+          grid.querySelectorAll<HTMLElement>('.sb-cameo').forEach((card) => {
+            const defId = card.dataset.def!;
+            card.onmouseenter = () => {
+              this.hoveredDefId = defId;
+              const d = BUILDINGS[defId] ?? UNITS[defId];
+              const tip = document.getElementById('sb-tooltip');
+              if (tip && d) tip.innerHTML = `<strong style="color:var(--ra-gold);">${d.name} ($${d.cost})</strong> — ${d.description}`;
+            };
+            card.onclick = (e) => {
+              this.audio.unlock();
+              this.audio.playSfx('click');
+              const curQ = me.queues[this.activeTab];
+              if (curQ && curQ.defId === defId && curQ.ready) {
+                this.input?.startBuildingPlacement(defId);
               } else {
-                this.dispatchCommand({ type: 'queue_cancel', tab: this.activeTab, cancelAll: e.shiftKey });
+                this.dispatchCommand({ type: 'queue_start', defId, count: e.shiftKey ? 5 : 1 });
               }
-            }
-          };
-        });
+            };
+            card.oncontextmenu = (e) => {
+              e.preventDefault();
+              this.audio.playSfx('click');
+              const curQ = me.queues[this.activeTab];
+              if (curQ && curQ.defId === defId) {
+                if (!curQ.paused && !curQ.ready) {
+                  this.dispatchCommand({ type: 'queue_pause', tab: this.activeTab });
+                } else {
+                  this.dispatchCommand({ type: 'queue_cancel', tab: this.activeTab, cancelAll: e.shiftKey });
+                }
+              }
+            };
+          });
+        }
       }
     }
 

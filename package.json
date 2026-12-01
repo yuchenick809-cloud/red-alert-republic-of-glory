@@ -12,6 +12,8 @@
     "test": "tsx tests/engine.test.ts"
   },
   "dependencies": {
+    "@types/three": "^0.187.0",
+    "three": "^0.187.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {

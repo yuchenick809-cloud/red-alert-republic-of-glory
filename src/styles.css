@@ -588,53 +588,66 @@ input, select, textarea {
 
 .sb-cameo {
   position: relative;
-  background: linear-gradient(180deg, #272e3a, #171b22);
+  background: #121720;
   border: 1.5px solid #4b5565;
   border-radius: 4px;
-  padding: 6px 6px 5px;
+  padding: 0;
   cursor: pointer;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  min-height: 62px;
-  transition: border-color 0.1s;
+  justify-content: flex-end;
+  min-height: 76px;
+  transition: border-color 0.1s, transform 0.1s;
 }
 
-.sb-cameo:hover { border-color: var(--ra-gold); }
+.sb-cameo:hover {
+  border-color: var(--ra-gold);
+  transform: translateY(-1px);
+}
 .sb-cameo.ready {
   border-color: #69f0ae;
   box-shadow: 0 0 12px rgba(105, 240, 174, 0.55);
 }
 .sb-cameo.building { border-color: #ffb300; }
 
-.sb-cameo-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
+.sb-cameo-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
 }
 
-.sb-cameo-chip {
-  width: 11px;
-  height: 11px;
-  border-radius: 2px;
-  flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.45);
+.sb-cameo-overlay {
+  position: relative;
+  z-index: 2;
+  background: linear-gradient(180deg, rgba(8, 10, 14, 0) 0%, rgba(8, 10, 14, 0.9) 55%);
+  padding: 12px 5px 4px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px;
 }
 
 .sb-cameo-name {
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 800;
   color: #f3f6fa;
-  line-height: 1.2;
-  margin-top: 2px;
+  line-height: 1.15;
+  text-shadow: 0 1px 2px #000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .sb-cameo-cost {
-  font-size: 11px;
+  font-size: 10.5px;
   font-family: Consolas, monospace;
   color: #ffd54f;
+  text-shadow: 0 1px 2px #000;
+  flex-shrink: 0;
 }
 
 .sb-cameo-progress {
