@@ -1,8 +1,8 @@
 #!/bin/bash
 cd "$(dirname "$0")"
-echo "============================================================"
+echo "================================================================"
 echo "  ★ 红色警戒2：共和国之辉 HD (macOS 一键启动器) ★"
-echo "============================================================"
+echo "================================================================"
 echo ""
 
 if ! command -v node >/dev/null 2>&1; then
@@ -21,6 +21,7 @@ if [ ! -f "dist/index.html" ]; then
   npm run build
 fi
 
-echo "[3/3] 正在启动局域网跨机对战服务端 (Mac / Windows 互通)..."
-(sleep 2 && open "http://localhost:3000") &
+echo "[3/3] 正在启动局域网跨机服务端 (Mac / Windows 互通)..."
+echo "提示：同 Wi-Fi 下的 Mac / Windows 好友在浏览器访问下方显示的局域网地址即可零安装跨机联机！"
+(sleep 2 && open "http://localhost:4000") &
 npm run start

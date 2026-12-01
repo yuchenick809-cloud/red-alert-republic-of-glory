@@ -1,9 +1,9 @@
 @echo off
 chcp 65001 >nul
-title 红色警戒2：共和国之辉 HD — 局域网联机启动器
-echo ============================================================
+title 红色警戒2：共和国之辉 HD — 跨平台局域网联机版
+echo ================================================================
 echo   ★ 红色警戒2：共和国之辉 HD (Windows 一键启动器) ★
-echo ============================================================
+echo ================================================================
 echo.
 
 where node >nul 2>nul
@@ -23,9 +23,12 @@ if not exist "dist\index.html" (
   call npm run build
 )
 
-echo [3/3] 正在启动局域网跨机对战服务端 (Windows / Mac 互通)...
-echo 提示：如果 Windows 防火墙弹窗，请勾选「专用网络」并点击「允许访问」！
+echo [3/3] 正在启动局域网跨机服务端 (Windows / Mac 互通)...
+echo 提示：
+echo   1. 首次进入游戏点击「导入/下载资源包」将自动从本地代理缓存原版素材与《共和国之辉》MOD。
+echo   2. 同 Wi-Fi 下的 Windows / Mac 好友无需安装，直接浏览器打开下方显示的局域网地址即可联机！
+echo   3. 若 Windows 弹出防火墙提醒，请点击「允许访问」（放行 4000 端口）。
 echo.
-start "" "http://localhost:3000"
+start "" "http://localhost:4000"
 call npm run start
 pause
