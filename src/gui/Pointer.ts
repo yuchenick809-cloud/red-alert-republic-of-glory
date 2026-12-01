@@ -51,8 +51,9 @@ export class Pointer {
     private onMouseMove = (event: MouseEvent): void => {
         const position = this.position;
         if (this.pointerLock.isActive()) {
-            position.x = position.x + event.movementX;
-            position.y = position.y + event.movementY;
+            const delta = this.canvasMetrics.scaleMovement(event.movementX, event.movementY);
+            position.x = position.x + delta.x;
+            position.y = position.y + delta.y;
         }
         else {
             const pointerPosition = this.canvasMetrics.toCanvasPosition(event.pageX, event.pageY);
@@ -72,6 +73,7 @@ export class Pointer {
     init(): void {
         this.listenForFirstCanvasClick();
         this.pointerLock.onChange.subscribe((isActive: boolean) => {
+            this.canvasMetrics.notifyViewportChange();
             this.sprite.setVisible(this.userPointerVisible && isActive);
             const requestLock = (): void => {
                 if (this.userLockMode) {

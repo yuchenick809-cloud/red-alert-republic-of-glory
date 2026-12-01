@@ -18,11 +18,12 @@ export class CameraPanHandler {
     private lastUpdate?: number;
     constructor(private readonly cameraPan: any, private readonly pointer: any, private readonly panRate: any, private readonly freeCamera: any, private readonly worldScene: any) { }
     private readonly onFrame = (time: number): void => {
-        if (this.paused ||
-            !this.isPanning ||
-            (this.lastUpdate !== undefined && time - this.lastUpdate < 1000 / 60)) {
+        if (this.paused || !this.isPanning) {
+            this.lastUpdate = undefined;
             return;
         }
+        const deltaMs = this.lastUpdate !== undefined ? clamp(time - this.lastUpdate, 1, 50) : 1000 / 60;
+        const frameScale = this.stickyMode ? 1 : deltaMs / (1000 / 60);
         this.lastUpdate = time;
         if (!this.panVector.x && !this.panVector.y) {
             this.pointer.setPointerType(PointerType.Pan);
@@ -31,13 +32,13 @@ export class CameraPanHandler {
         const currentPan = this.stickyMode ? this.initialPan! : this.cameraPan.getPan();
         const panLimits = this.cameraPan.getPanLimits();
         let nextPan = {
-            x: clamp(currentPan.x + this.panVector.x, panLimits.x, panLimits.x + panLimits.width),
-            y: clamp(currentPan.y + this.panVector.y, panLimits.y, panLimits.y + panLimits.height),
+            x: clamp(currentPan.x + this.panVector.x * frameScale, panLimits.x, panLimits.x + panLimits.width),
+            y: clamp(currentPan.y + this.panVector.y * frameScale, panLimits.y, panLimits.y + panLimits.height),
         };
         if (this.freeCamera.value) {
             nextPan = {
-                x: currentPan.x + this.panVector.x,
-                y: currentPan.y + this.panVector.y,
+                x: currentPan.x + this.panVector.x * frameScale,
+                y: currentPan.y + this.panVector.y * frameScale,
             };
         }
         const panChanged = !pointEquals(nextPan, currentPan);

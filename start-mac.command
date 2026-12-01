@@ -9,7 +9,7 @@ if [ -s "$HOME/.nvm/nvm.sh" ]; then
 fi
 
 echo "================================================================"
-echo "  ★ 红色警戒2：共和国之辉 HD (macOS 一键启动器) ★"
+echo "  ★ 红色警戒2：共和国之辉 HD (macOS 独立应用窗口启动器) ★"
 echo "================================================================"
 echo ""
 
@@ -31,12 +31,25 @@ if [ ! -f "dist/index.html" ]; then
   npm run build || { read -r -p "构建失败，按回车退出..."; exit 1; }
 fi
 
-echo "[3/3] 正在启动局域网跨机服务端 (Mac / Windows 互通)..."
+launch_app_window() {
+  sleep 2
+  if [ -d "/Applications/Google Chrome.app" ]; then
+    open -na "Google Chrome" --args --app="http://localhost:4000" --window-size=1280,760
+  elif [ -d "/Applications/Microsoft Edge.app" ]; then
+    open -na "Microsoft Edge" --args --app="http://localhost:4000" --window-size=1280,760
+  else
+    open "http://localhost:4000"
+  fi
+}
+
+echo "[3/3] 正在启动局域网跨机服务端并以独立应用窗口打开游戏..."
 echo "提示："
-echo "  1. 首次进入游戏点击「点此自动导入」将自动缓存原版素材与《共和国之辉》MOD。"
-echo "  2. 同 Wi-Fi 下的 Mac / Windows 好友无需安装，直接浏览器打开下方局域网地址即可联机！"
-echo "  3. 游戏运行期间请勿关闭本终端窗口，关闭即停止服务。"
+echo "  1. 游戏将以无地址栏的独立应用窗口打开，按 Alt+F 可进入全屏模式。"
+echo "  2. 首次进入游戏点击「点此自动导入」将自动缓存原版素材与《共和国之辉》MOD。"
+echo "  3. 同 Wi-Fi 下的 Mac / Windows 好友无需安装，直接浏览器打开下方局域网地址即可联机！"
+echo "  4. 游戏运行期间请勿关闭本终端窗口，关闭即停止服务。"
 echo ""
-(sleep 2 && open "http://localhost:4000") &
+
+launch_app_window &
 node server/lan-server.mjs
 read -r -p "服务端已停止，按回车退出..."

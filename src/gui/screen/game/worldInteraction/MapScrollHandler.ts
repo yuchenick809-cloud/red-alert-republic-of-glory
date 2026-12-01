@@ -12,11 +12,12 @@ export class MapScrollHandler {
     private lastUpdate?: number;
     constructor(private readonly canvas: HTMLCanvasElement, private readonly cameraPan: any, private readonly pointer: any, private readonly scrollRate: any, private readonly worldScene: any) { }
     private readonly onFrame = (time: number): void => {
-        if (this.paused ||
-            !this.isActive ||
-            (this.lastUpdate !== undefined && time - this.lastUpdate < 1000 / 60)) {
+        if (this.paused || !this.isActive) {
+            this.lastUpdate = undefined;
             return;
         }
+        const deltaMs = this.lastUpdate !== undefined ? clamp(time - this.lastUpdate, 1, 50) : 1000 / 60;
+        const frameScale = deltaMs / (1000 / 60);
         this.lastUpdate = time;
         const currentPan = this.cameraPan.getPan();
         const panLimits = this.cameraPan.getPanLimits();
@@ -26,7 +27,7 @@ export class MapScrollHandler {
         } | undefined;
         let keepActive = false;
         if (this.panDirection?.x || this.panDirection?.y) {
-            const rate = (this.scrollRate.value / 5) * 10;
+            const rate = (this.scrollRate.value / 5) * 10 * frameScale;
             nextPan = {
                 x: clamp(currentPan.x + this.panDirection.x * rate, panLimits.x, panLimits.x + panLimits.width),
                 y: clamp(currentPan.y + this.panDirection.y * rate, panLimits.y, panLimits.y + panLimits.height),
@@ -39,8 +40,8 @@ export class MapScrollHandler {
         }
         if (this.forceScrollDirection) {
             nextPan = {
-                x: clamp(currentPan.x + 30 * this.forceScrollDirection.x, panLimits.x, panLimits.x + panLimits.width),
-                y: clamp(currentPan.y + 30 * this.forceScrollDirection.y, panLimits.y, panLimits.y + panLimits.height),
+                x: clamp(currentPan.x + 30 * frameScale * this.forceScrollDirection.x, panLimits.x, panLimits.x + panLimits.width),
+                y: clamp(currentPan.y + 30 * frameScale * this.forceScrollDirection.y, panLimits.y, panLimits.y + panLimits.height),
             };
             if (!pointEquals(nextPan, currentPan)) {
                 keepActive = true;
@@ -76,10 +77,10 @@ export class MapScrollHandler {
         x: number;
         y: number;
     }): void {
-        const height = this.canvas.height;
-        const width = this.canvas.width;
-        let directionX = pointer.x < 3 ? -1 : pointer.x > width - 4 ? 1 : 0;
-        let directionY = pointer.y < 3 ? -1 : pointer.y > height - 4 ? 1 : 0;
+        const height = Number(this.canvas.dataset.logicalHeight) || this.canvas.clientHeight || this.canvas.height;
+        const width = Number(this.canvas.dataset.logicalWidth) || this.canvas.clientWidth || this.canvas.width;
+        let directionX = pointer.x < 6 ? -1 : pointer.x > width - 7 ? 1 : 0;
+        let directionY = pointer.y < 6 ? -1 : pointer.y > height - 7 ? 1 : 0;
         if (directionX) {
             if (pointer.y < Math.min(300, height / 3)) {
                 directionY = -1;
@@ -105,6 +106,7 @@ export class MapScrollHandler {
     }
     cancel(): void {
         this.cancelForceScroll();
+        this.lastUpdate = undefined;
         if (this.isActive) {
             this.worldScene.onBeforeCameraUpdate.unsubscribe(this.onFrame);
             this.isActive = false;

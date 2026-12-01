@@ -24,8 +24,10 @@ export class CanvasMetrics {
             const rect = this.canvas.getBoundingClientRect();
             this.x = rect.left + this.window.scrollX;
             this.y = rect.top + this.window.scrollY;
-            this.width = this.canvas.width;
-            this.height = this.canvas.height;
+            const logicalWidth = Number(this.canvas.dataset.logicalWidth) || this.canvas.clientWidth || this.canvas.width;
+            const logicalHeight = Number(this.canvas.dataset.logicalHeight) || this.canvas.clientHeight || this.canvas.height;
+            this.width = logicalWidth;
+            this.height = logicalHeight;
             this.displayWidth = rect.width || this.canvas.clientWidth || this.width;
             this.displayHeight = rect.height || this.canvas.clientHeight || this.height;
         };
@@ -36,6 +38,11 @@ export class CanvasMetrics {
         this.window.visualViewport?.addEventListener('resize', this.updateCanvasBoxMetrics);
         this.disposables.add(() => this.window.removeEventListener('resize', this.updateCanvasBoxMetrics));
         this.disposables.add(() => this.window.visualViewport?.removeEventListener('resize', this.updateCanvasBoxMetrics));
+        if (typeof ResizeObserver !== 'undefined') {
+            const ro = new ResizeObserver(() => this.updateCanvasBoxMetrics());
+            ro.observe(this.canvas);
+            this.disposables.add(() => ro.disconnect());
+        }
     }
     notifyViewportChange(): void {
         this.updateCanvasBoxMetrics();
@@ -48,6 +55,9 @@ export class CanvasMetrics {
     }
     toCanvasOffset(offsetX: number, offsetY: number): { x: number; y: number; } {
         return this.scaleDisplayPosition({ x: offsetX, y: offsetY });
+    }
+    scaleMovement(dx: number, dy: number): { x: number; y: number; } {
+        return this.scaleDisplayPosition({ x: dx, y: dy });
     }
     private scaleDisplayPosition(position: { x: number; y: number; }): { x: number; y: number; } {
         const scaleX = this.displayWidth > 0 ? this.width / this.displayWidth : 1;

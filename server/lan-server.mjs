@@ -439,6 +439,15 @@ wss.on('connection', (ws) => {
   });
 });
 
+server.on('error', (err) => {
+  if (err && err.code === 'EADDRINUSE') {
+    console.log(`\n[提示] 端口 ${PORT} 已在运行游戏服务端，已为你直接打开客户端窗口：http://localhost:${PORT}\n`);
+    process.exit(0);
+  }
+  console.error('[Server Error]', err);
+  process.exit(1);
+});
+
 server.listen(PORT, '0.0.0.0', () => {
   const urls = getLanUrls();
   console.log('\n================================================================');

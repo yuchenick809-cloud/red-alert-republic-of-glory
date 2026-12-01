@@ -3,7 +3,7 @@ cd /d "%~dp0"
 chcp 65001 >nul
 title 红色警戒2：共和国之辉 HD — 跨平台局域网联机版
 echo ================================================================
-echo   ★ 红色警戒2：共和国之辉 HD (Windows 一键启动器) ★
+echo   ★ 红色警戒2：共和国之辉 HD (Windows 独立应用窗口启动器) ★
 echo ================================================================
 echo.
 
@@ -24,13 +24,26 @@ if not exist "dist\index.html" (
   call npm run build
 )
 
-echo [3/3] 正在启动局域网跨机服务端 (Windows / Mac 互通)...
+echo [3/3] 正在启动局域网跨机服务端并以独立应用窗口打开游戏...
 echo 提示：
-echo   1. 首次进入游戏点击「导入/下载资源包」将自动从本地代理缓存原版素材与《共和国之辉》MOD。
-echo   2. 同 Wi-Fi 下的 Windows / Mac 好友无需安装，直接浏览器打开下方显示的局域网地址即可联机！
-echo   3. 若 Windows 弹出防火墙提醒，请点击「允许访问」（放行 4000 端口）。
+echo   1. 游戏将以无地址栏的独立应用窗口打开，按 Alt+F 可进入独占全屏（边缘滚屏更顺手）。
+echo   2. 首次进入点击「点此自动导入」将自动缓存原版素材与《共和国之辉》MOD。
+echo   3. 同 Wi-Fi 下的 Windows / Mac 好友直接浏览器打开下方局域网地址即可零安装联机！
 echo   4. 游戏运行期间请勿关闭本黑色终端窗口，关闭即停止服务。
 echo.
-start "" /b cmd /c "ping -n 3 127.0.0.1 >nul & start http://localhost:4000"
+
+set "APP_BROWSER="
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" set "APP_BROWSER=%ProgramFiles%\Google\Chrome\Application\chrome.exe"
+if not defined APP_BROWSER if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" set "APP_BROWSER=%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe"
+if not defined APP_BROWSER if exist "%LocalAppData%\Google\Chrome\Application\chrome.exe" set "APP_BROWSER=%LocalAppData%\Google\Chrome\Application\chrome.exe"
+if not defined APP_BROWSER if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" set "APP_BROWSER=%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe"
+if not defined APP_BROWSER if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" set "APP_BROWSER=%ProgramFiles%\Microsoft\Edge\Application\msedge.exe"
+
+if defined APP_BROWSER (
+  start "" /b powershell -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 2; Start-Process -FilePath '%APP_BROWSER%' -ArgumentList '--app=http://localhost:4000','--window-size=1280,760'"
+) else (
+  start "" /b cmd /c "ping -n 3 127.0.0.1 >nul & start http://localhost:4000"
+)
+
 node server\lan-server.mjs
 pause

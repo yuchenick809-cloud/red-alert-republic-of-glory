@@ -73,7 +73,7 @@ export class Renderer {
             renderer = new THREE.WebGLRenderer({
                 canvas: canvas,
                 antialias: true,
-                preserveDrawingBuffer: true,
+                preserveDrawingBuffer: false,
                 powerPreference: 'high-performance',
             });
         }
@@ -82,6 +82,8 @@ export class Renderer {
         }
         renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         renderer.setSize(this.width, this.height);
+        renderer.domElement.dataset.logicalWidth = String(this.width);
+        renderer.domElement.dataset.logicalHeight = String(this.height);
         renderer.autoClear = false;
         renderer.autoClearDepth = false;
         renderer.shadowMap.enabled = true;
@@ -96,6 +98,8 @@ export class Renderer {
         this.height = height;
         if (this.renderer) {
             this.renderer.setSize(width, height);
+            this.renderer.domElement.dataset.logicalWidth = String(width);
+            this.renderer.domElement.dataset.logicalHeight = String(height);
         }
     }
     addScene(scene: any): void {
