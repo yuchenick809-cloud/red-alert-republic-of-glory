@@ -60,11 +60,35 @@ export class UnitSelection {
         }
         return this.hash;
     }
+    private isAliveUnit(unit: GameObject): boolean {
+        return Boolean(unit && !unit.isDestroyed && !unit.isCrashing && !unit.isDisposed);
+    }
+    private isValidUnit(unit: GameObject): boolean {
+        return this.isAliveUnit(unit) && Boolean(unit.isSpawned) && !(unit as any).limboData;
+    }
+    private pruneGroup(groupNumber: number): Set<GameObject> | undefined {
+        const group = this.groups.get(groupNumber);
+        if (!group) {
+            return undefined;
+        }
+        for (const unit of [...group.values()]) {
+            if (!this.isAliveUnit(unit)) {
+                group.delete(unit);
+                this.selectionModelsByUnit.get(unit)?.setControlGroupNumber(undefined);
+            }
+        }
+        if (!group.size) {
+            this.groups.delete(groupNumber);
+            return undefined;
+        }
+        return group;
+    }
     createGroup(groupNumber: number): void {
         this.addUnitsToGroup(groupNumber, this.getSelectedUnits());
     }
     addUnitsToGroup(groupNumber: number, units: GameObject[], clearExisting: boolean = true): void {
-        this.removeUnitsFromGroup(units);
+        const validUnits = units.filter(unit => this.isValidUnit(unit));
+        this.removeUnitsFromGroup(validUnits);
         let group = this.groups.get(groupNumber);
         if (!group) {
             group = new Set();
@@ -74,31 +98,70 @@ export class UnitSelection {
             [...group.values()].forEach(unit => this.selectionModelsByUnit.get(unit)?.setControlGroupNumber(undefined));
             group.clear();
         }
-        for (const unit of units) {
+        for (const unit of validUnits) {
             group.add(unit);
             this.getOrCreateSelectionModel(unit).setControlGroupNumber(groupNumber);
         }
-    }
-    addGroupToSelection(groupNumber: number): void {
-        if (this.groups.has(groupNumber)) {
-            for (const unit of [...this.groups.get(groupNumber)!]) {
-                this.addToSelection(unit);
-            }
+        if (!group.size) {
+            this.groups.delete(groupNumber);
         }
     }
-    selectGroup(groupNumber: number): void {
+    clearGroup(groupNumber: number): GameObject[] {
+        const group = this.groups.get(groupNumber);
+        if (!group) {
+            return [];
+        }
+        const removed = [...group.values()];
+        for (const unit of removed) {
+            this.selectionModelsByUnit.get(unit)?.setControlGroupNumber(undefined);
+        }
+        group.clear();
+        this.groups.delete(groupNumber);
+        return removed;
+    }
+    getUnitControlGroup(unit: GameObject): number | undefined {
+        return this.selectionModelsByUnit.get(unit)?.getControlGroupNumber();
+    }
+    addGroupToSelection(groupNumber: number): GameObject[] {
+        const units = this.getGroupUnits(groupNumber);
+        for (const unit of units) {
+            this.addToSelection(unit);
+        }
+        return units;
+    }
+    selectGroup(groupNumber: number): boolean {
+        const units = this.getGroupUnits(groupNumber);
+        if (!units.length) {
+            return false;
+        }
         this.deselectAll();
-        this.addGroupToSelection(groupNumber);
+        for (const unit of units) {
+            this.addToSelection(unit);
+        }
+        return true;
     }
     getGroupUnits(groupNumber: number): GameObject[] {
-        return [...(this.groups.get(groupNumber) ?? [])];
+        const group = this.pruneGroup(groupNumber);
+        if (!group) {
+            return [];
+        }
+        return [...group.values()].filter(unit => this.isValidUnit(unit));
     }
-    removeUnitsFromGroup(units: GameObject[]): void {
-        for (const group of this.groups.values()) {
+    removeUnitsFromGroup(units: GameObject[]): GameObject[] {
+        const removed: GameObject[] = [];
+        const removedSet = new Set<GameObject>();
+        for (const [groupNumber, group] of [...this.groups.entries()]) {
             for (const unit of units) {
-                group.delete(unit);
+                if (group.delete(unit) && !removedSet.has(unit)) {
+                    removedSet.add(unit);
+                    removed.push(unit);
+                }
                 this.selectionModelsByUnit.get(unit)?.setControlGroupNumber(undefined);
             }
+            if (!group.size) {
+                this.groups.delete(groupNumber);
+            }
         }
+        return removed;
     }
 }

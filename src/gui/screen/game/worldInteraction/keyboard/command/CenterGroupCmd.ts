@@ -10,8 +10,13 @@ export class CenterGroupCmd {
         this.cameraPan = cameraPan;
     }
     execute(): void {
-        this.unitSelectionHandler.selectGroup(this.groupNum);
-        const units = this.unitSelectionHandler.getGroupUnits(this.groupNum);
+        const didSelect = this.unitSelectionHandler.selectGroup(this.groupNum);
+        if (!didSelect) {
+            return;
+        }
+        const units = this.unitSelectionHandler
+            .getGroupUnits(this.groupNum)
+            .filter((unit: any) => unit?.tile && !unit.isDestroyed && !unit.isCrashing && unit.isSpawned);
         if (units.length) {
             const panTile = this.computePanTile(units);
             const cameraPan = this.mapPanningHelper.computeCameraPanFromTile(panTile.rx, panTile.ry);

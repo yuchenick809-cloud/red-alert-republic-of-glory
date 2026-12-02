@@ -13,7 +13,10 @@ export class SelectGroupCmd {
         this.cameraPan = cameraPan;
     }
     execute(): void {
-        this.unitSelectionHandler.selectGroup(this.groupNum);
+        const didSelect = this.unitSelectionHandler.selectGroup(this.groupNum);
+        if (!didSelect) {
+            return;
+        }
         this.targetLines.forceShow();
         const now = performance.now();
         let shouldCenter = true;
@@ -22,7 +25,9 @@ export class SelectGroupCmd {
             this.lastSelectTime = now;
         }
         if (shouldCenter) {
-            const selectedUnits = this.unitSelectionHandler.getSelectedUnits();
+            const selectedUnits = this.unitSelectionHandler
+                .getSelectedUnits()
+                .filter((unit: any) => unit?.tile && !unit.isDestroyed && !unit.isCrashing && unit.isSpawned);
             if (selectedUnits.length) {
                 const panTile = this.computePanTile(selectedUnits);
                 const cameraPan = this.mapPanningHelper.computeCameraPanFromTile(panTile.rx, panTile.ry);

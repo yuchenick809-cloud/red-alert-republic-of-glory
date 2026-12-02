@@ -618,6 +618,10 @@ export class GameScreen extends RootScreen {
         const commandBarButtonList = new CommandBarButtonList();
         if (!localPlayer.isObserver) {
             commandBarButtonList.fromIni(uiIni.getOrCreateSection(this.isSinglePlayer ? 'AdvancedCommandBar' : 'MultiplayerAdvancedCommandBar'));
+            const team02Index = commandBarButtonList.buttons.indexOf(CommandBarButtonType.Team02);
+            if (team02Index !== -1 && !commandBarButtonList.buttons.includes(CommandBarButtonType.Team03)) {
+                commandBarButtonList.buttons.splice(team02Index + 1, 0, CommandBarButtonType.Team03);
+            }
         }
         if (this.config.discordUrl) {
             commandBarButtonList.buttons.push(CommandBarButtonType.BugReport);

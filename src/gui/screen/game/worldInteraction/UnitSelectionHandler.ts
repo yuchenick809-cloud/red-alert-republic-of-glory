@@ -20,6 +20,7 @@ interface SelectionUpdate {
 export class UnitSelectionHandler {
     private readonly _onUserSelectionChange = new EventDispatcher<UnitSelectionHandler, SelectionUpdate>();
     private readonly _onUserSelectionUpdate = new EventDispatcher<UnitSelectionHandler, SelectionUpdate>();
+    private readonly _onControlGroupsChange = new EventDispatcher<UnitSelectionHandler, void>();
     private shouldSelectByTypeOnMap = false;
     private shouldSelectCombatantsOnMap = false;
     private selectVeteranState?: number;
@@ -46,6 +47,9 @@ export class UnitSelectionHandler {
     }
     get onUserSelectionUpdate() {
         return this._onUserSelectionUpdate.asEvent();
+    }
+    get onControlGroupsChange() {
+        return this._onControlGroupsChange.asEvent();
     }
     addToSelection(unit: any): void {
         if (!unit?.rules?.selectable) {
@@ -189,18 +193,101 @@ export class UnitSelectionHandler {
         this.boxSelectOrigin = undefined;
         this.disposeBoxSelect();
     }
-    createGroup(groupNumber: number): void {
+    createGroup(groupNumber: number): {
+        action: 'created' | 'cleared' | 'empty' | 'ignored';
+        count: number;
+    } {
         const selectedUnits = this.unitSelection.getSelectedUnits();
-        if (selectedUnits.length === 1 && selectedUnits[0].owner !== this.player) {
-            return;
+        if (!selectedUnits.length) {
+            const cleared = this.clearGroup(groupNumber);
+            return cleared > 0 ? { action: 'cleared', count: cleared } : { action: 'empty', count: 0 };
         }
-        this.unitSelection.createGroup(groupNumber);
+        const friendlyUnits = this.player
+            ? selectedUnits.filter((unit: any) => unit.owner === this.player)
+            : selectedUnits;
+        if (!friendlyUnits.length) {
+            return { action: 'ignored', count: 0 };
+        }
+        this.clearLimboGroupReferences(groupNumber);
+        this.unitSelection.addUnitsToGroup(groupNumber, friendlyUnits, true);
+        this._onControlGroupsChange.dispatch(this);
+        return { action: 'created', count: friendlyUnits.length };
+    }
+    appendToGroup(groupNumber: number): {
+        added: number;
+        total: number;
+        ignored: boolean;
+    } {
+        const selectedUnits = this.unitSelection.getSelectedUnits();
+        const friendlyUnits = this.player
+            ? selectedUnits.filter((unit: any) => unit.owner === this.player)
+            : selectedUnits;
+        if (!friendlyUnits.length) {
+            return { added: 0, total: this.getGroupUnits(groupNumber).length, ignored: selectedUnits.length > 0 };
+        }
+        const existingSet = new Set(this.getGroupUnits(groupNumber));
+        const newUnits = friendlyUnits.filter((unit: any) => !existingSet.has(unit));
+        this.unitSelection.addUnitsToGroup(groupNumber, friendlyUnits, false);
+        const total = this.getGroupUnits(groupNumber).length;
+        this._onControlGroupsChange.dispatch(this);
+        return { added: newUnits.length, total, ignored: false };
+    }
+    clearGroup(groupNumber: number): number {
+        const removed = this.unitSelection.clearGroup(groupNumber);
+        const limboCleared = this.clearLimboGroupReferences(groupNumber);
+        const totalCleared = removed.length + limboCleared;
+        if (totalCleared > 0) {
+            this._onControlGroupsChange.dispatch(this);
+        }
+        return totalCleared;
+    }
+    removeSelectedFromGroups(): number {
+        const selectedUnits = this.unitSelection.getSelectedUnits();
+        const friendlyUnits = this.player
+            ? selectedUnits.filter((unit: any) => unit.owner === this.player)
+            : selectedUnits;
+        if (!friendlyUnits.length) {
+            return 0;
+        }
+        const removed = this.unitSelection.removeUnitsFromGroup(friendlyUnits);
+        if (removed.length > 0) {
+            this._onControlGroupsChange.dispatch(this);
+        }
+        return removed.length;
+    }
+    private clearLimboGroupReferences(groupNumber: number): number {
+        let cleared = 0;
+        if (this.player?.getOwnedObjects) {
+            for (const obj of this.player.getOwnedObjects(true)) {
+                if (obj?.limboData && obj.limboData.controlGroup === groupNumber) {
+                    obj.limboData.controlGroup = undefined;
+                    cleared++;
+                }
+            }
+        }
+        return cleared;
     }
     getGroupUnits(groupNumber: number): any[] {
-        return this.unitSelection.getGroupUnits(groupNumber);
+        const units = this.unitSelection.getGroupUnits(groupNumber);
+        if (!this.player) {
+            return units;
+        }
+        const foreignUnits = units.filter((unit: any) => unit.owner !== this.player);
+        if (foreignUnits.length) {
+            this.unitSelection.removeUnitsFromGroup(foreignUnits);
+            return units.filter((unit: any) => unit.owner === this.player);
+        }
+        return units;
     }
-    addGroupToSelection(groupNumber: number): void {
+    addGroupToSelection(groupNumber: number): boolean {
+        const groupUnits = this.getGroupUnits(groupNumber);
+        if (!groupUnits.length) {
+            return false;
+        }
         const previousSelection = this.getSelectedUnits();
+        if (this.player && previousSelection.some((unit: any) => unit.owner !== this.player)) {
+            this.unitSelection.deselectAll();
+        }
         this.unitSelection.addGroupToSelection(groupNumber);
         const currentSelection = this.getSelectedUnits();
         const event = { selection: currentSelection };
@@ -208,16 +295,25 @@ export class UnitSelectionHandler {
             this._onUserSelectionChange.dispatch(this, event);
         }
         this._onUserSelectionUpdate.dispatch(this, event);
+        return true;
     }
-    selectGroup(groupNumber: number): void {
+    selectGroup(groupNumber: number): boolean {
+        const groupUnits = this.getGroupUnits(groupNumber);
+        if (!groupUnits.length) {
+            return false;
+        }
         const previousSelection = this.getSelectedUnits();
-        this.unitSelection.selectGroup(groupNumber);
+        const didSelect = this.unitSelection.selectGroup(groupNumber);
+        if (!didSelect) {
+            return false;
+        }
         const currentSelection = this.getSelectedUnits();
         const event = { selection: currentSelection };
         if (!equals(currentSelection, previousSelection)) {
             this._onUserSelectionChange.dispatch(this, event);
         }
         this._onUserSelectionUpdate.dispatch(this, event);
+        return true;
     }
     selectByType(): void {
         const owner = this.player ?? this.unitSelection.getSelectedUnits()[0]?.owner;

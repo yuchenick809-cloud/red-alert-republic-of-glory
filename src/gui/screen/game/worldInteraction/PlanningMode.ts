@@ -63,6 +63,9 @@ export class PlanningMode {
         this.worldScene.add(this.waypointLines);
     }
     pushOrder(orderType: OrderType, target: any, terminal: boolean): void {
+        if (!target) {
+            return;
+        }
         if (orderType === OrderType.Deploy) {
             this.handleInvalidCommand(this.strings.get('MSG:PlanningModeNoDeploy'));
             return;
@@ -149,9 +152,14 @@ export class PlanningMode {
     }
     private updatePaths(): void {
         for (const path of [...this.paths]) {
+            for (const unit of [...path.units]) {
+                if (unit.isDestroyed || unit.isCrashing || unit.isDisposed || !unit.isSpawned) {
+                    path.units.delete(unit);
+                }
+            }
             if (path.original) {
                 if (!(path.original.units.length === path.units.size || path.waypoints.find((waypoint: any) => waypoint.draft))) {
-                    path.units = new Set(path.original.units);
+                    path.units = new Set(path.original.units.filter((unit: any) => !unit.isDestroyed && !unit.isCrashing && !unit.isDisposed && unit.isSpawned));
                 }
                 if (path.original.units.length === 0) {
                     path.waypoints = path.waypoints.filter((waypoint: any) => waypoint.draft);
@@ -159,12 +167,25 @@ export class PlanningMode {
                 else {
                     path.waypoints = path.waypoints.filter((waypoint: any) => waypoint.draft || path.original.waypoints.includes(waypoint.original));
                 }
-                if (!path.waypoints.length) {
-                    this.paths.splice(this.paths.indexOf(path), 1);
+                if (!path.waypoints.length || !path.units.size) {
+                    const pathIdx = this.paths.indexOf(path);
+                    if (pathIdx !== -1) {
+                        this.paths.splice(pathIdx, 1);
+                    }
                     const selectedIndex = this.selectedPaths.indexOf(path);
                     if (selectedIndex !== -1) {
                         this.selectedPaths.splice(selectedIndex, 1);
                     }
+                }
+            }
+            else if (!path.units.size) {
+                const pathIdx = this.paths.indexOf(path);
+                if (pathIdx !== -1) {
+                    this.paths.splice(pathIdx, 1);
+                }
+                const selectedIndex = this.selectedPaths.indexOf(path);
+                if (selectedIndex !== -1) {
+                    this.selectedPaths.splice(selectedIndex, 1);
                 }
             }
         }

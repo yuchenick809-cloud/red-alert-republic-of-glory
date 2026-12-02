@@ -51,6 +51,24 @@ export class KeyBinds {
             this.loadHotKeys(iniFile);
         }
         this.addHotKey(KeyCommandType.Scoreboard, 9);
+        const enhancedTeamDefaults: Array<[string, number]> = [
+            [KeyCommandType.TeamUnassign, 512 + 8],
+            [KeyCommandType.TeamAppend_10, 512 + 256 + 48],
+            [KeyCommandType.TeamAppend_1, 512 + 256 + 49],
+            [KeyCommandType.TeamAppend_2, 512 + 256 + 50],
+            [KeyCommandType.TeamAppend_3, 512 + 256 + 51],
+            [KeyCommandType.TeamAppend_4, 512 + 256 + 52],
+            [KeyCommandType.TeamAppend_5, 512 + 256 + 53],
+            [KeyCommandType.TeamAppend_6, 512 + 256 + 54],
+            [KeyCommandType.TeamAppend_7, 512 + 256 + 55],
+            [KeyCommandType.TeamAppend_8, 512 + 256 + 56],
+            [KeyCommandType.TeamAppend_9, 512 + 256 + 57],
+        ];
+        for (const [commandType, keyCode] of enhancedTeamDefaults) {
+            if (!this.getHotKey(commandType) && !this.hotKeys.has(keyCode)) {
+                this.addHotKey(commandType, keyCode);
+            }
+        }
     }
     async saveIni(iniFile: any): Promise<void> {
         await this.configDir?.writeFile(new VirtualFile(new DataStream().writeString(iniFile.toString()), this.persistFileName));

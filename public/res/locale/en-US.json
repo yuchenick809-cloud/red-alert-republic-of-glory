@@ -372,5 +372,9 @@
     "gui:newfoldernotallowed": "Can't create a new folder here.",
     "gui:newfolderexists": "An entry with that name already exists.",
     "gui:newfolderinvalidname": "Invalid folder name.",
-    "GUI:LoadingFileExplorer": "Loading file explorer..."
+    "GUI:LoadingFileExplorer": "Loading file explorer...",
+    "txt_unassign_team": "Unassign Selected From Team",
+    "txt_unassign_team_desc": "Removes currently selected units from their assigned control groups.",
+    "txt_append_team": "Append to Team %s",
+    "txt_append_team_desc": "Adds currently selected units to the specified control group without clearing existing members."
 }

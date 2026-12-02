@@ -37,6 +37,15 @@ interface SidebarModel {
     };
     selectTab(id: any): void;
 }
+export interface CommandBarButtonActionEvent {
+    buttonType: CommandBarButtonType;
+    button: number;
+    ctrlKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+    isTouch: boolean;
+    touchDuration?: number;
+}
 export class Hud extends UiObject {
     private sideType: SideType;
     private viewport: Viewport;
@@ -68,7 +77,9 @@ export class Hud extends UiObject {
     private _onMessageCancel: EventDispatcher<this>;
     private _onScrollButtonClick: EventDispatcher<this, any>;
     private _onCommandBarButtonClick: EventDispatcher<this, CommandBarButtonType>;
+    private _onCommandBarButtonAction: EventDispatcher<this, CommandBarButtonActionEvent>;
     private commandBarButtons: any[] = [];
+    private commandBarButtonsByType: Map<CommandBarButtonType, SidebarIconButton> = new Map();
     public sidebarWidth: number;
     private repeaterCount: number;
     private repeaterHeight: number;
@@ -124,7 +135,9 @@ export class Hud extends UiObject {
         this._onMessageCancel = new EventDispatcher();
         this._onScrollButtonClick = new EventDispatcher();
         this._onCommandBarButtonClick = new EventDispatcher();
+        this._onCommandBarButtonAction = new EventDispatcher();
         this.commandBarButtons = [];
+        this.commandBarButtonsByType = new Map();
         this.init();
     }
     get onDiploButtonClick() {
@@ -162,6 +175,15 @@ export class Hud extends UiObject {
     }
     get onCommandBarButtonClick() {
         return this._onCommandBarButtonClick.asEvent();
+    }
+    get onCommandBarButtonAction() {
+        return this._onCommandBarButtonAction.asEvent();
+    }
+    setCommandBarButtonToggle(buttonType: CommandBarButtonType, toggle: boolean): void {
+        this.commandBarButtonsByType.get(buttonType)?.setToggleState(toggle);
+    }
+    setCommandBarButtonTooltip(buttonType: CommandBarButtonType, tooltip: string): void {
+        this.commandBarButtonsByType.get(buttonType)?.setTooltip(tooltip);
     }
     private getImage(name: string): any {
         const image = this.images.get(name);
@@ -559,10 +581,35 @@ export class Hud extends UiObject {
                             palette: "sidebar.pal",
                             tooltip: config.tooltip(this.strings),
                             x: xOffset,
-                            onClick: () => {
+                            onClick: (e?: any) => {
+                                this._onCommandBarButtonAction.dispatch(this, {
+                                    buttonType,
+                                    button: 0,
+                                    ctrlKey: Boolean(e?.ctrlKey),
+                                    shiftKey: Boolean(e?.shiftKey),
+                                    altKey: Boolean(e?.altKey),
+                                    isTouch: Boolean(e?.isTouch),
+                                    touchDuration: e?.touchDuration,
+                                });
                                 this._onCommandBarButtonClick.dispatch(this, buttonType);
                             },
-                            ref: (ref: any) => this.commandBarButtons.push(ref),
+                            onRightClick: (e?: any) => {
+                                this._onCommandBarButtonAction.dispatch(this, {
+                                    buttonType,
+                                    button: 2,
+                                    ctrlKey: Boolean(e?.ctrlKey),
+                                    shiftKey: Boolean(e?.shiftKey),
+                                    altKey: Boolean(e?.altKey),
+                                    isTouch: Boolean(e?.isTouch),
+                                    touchDuration: e?.touchDuration,
+                                });
+                            },
+                            ref: (ref: any) => {
+                                if (ref) {
+                                    this.commandBarButtons.push(ref);
+                                    this.commandBarButtonsByType.set(buttonType, ref);
+                                }
+                            },
                         }));
                         xOffset += image.width;
                     }

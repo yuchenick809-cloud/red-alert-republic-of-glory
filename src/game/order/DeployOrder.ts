@@ -71,7 +71,7 @@ export class DeployOrder extends Order {
         if (sourceObject.isBuilding() && sourceObject.garrisonTrait?.units.length) {
             return true;
         }
-        throw new Error("Shouldn't reach this point. Missed a case.");
+        return false;
     }
     process(): Task[] | undefined {
         const sourceObject = this.sourceObject;
@@ -104,7 +104,7 @@ export class DeployOrder extends Order {
     onAdd(tasks: Task[], isQueued: boolean): boolean {
         const sourceObject = this.sourceObject;
         if (sourceObject.isBuilding() && sourceObject.rules.factory) {
-            sourceObject.owner.production.setPrimaryFactory(sourceObject);
+            sourceObject.owner.production?.setPrimaryFactory(sourceObject);
             this.game.events.dispatch(new PrimaryFactoryChangeEvent(sourceObject));
             return false;
         }

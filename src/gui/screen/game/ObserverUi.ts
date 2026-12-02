@@ -4,6 +4,8 @@ import { EventDispatcher } from '@/util/event';
 import { SoundKey } from '@/engine/sound/SoundKey';
 import { ChannelType } from '@/engine/sound/ChannelType';
 import { KeyCommandType } from '@/gui/screen/game/worldInteraction/keyboard/KeyCommandType';
+import { CommandBarButtonType } from '@/gui/screen/game/component/hud/commandBar/CommandBarButtonType';
+import { ReportBug } from '@/gui/screen/mainMenu/main/ReportBug';
 export class ObserverUi {
     private disposables = new CompositeDisposable();
     private _onPlayerChange = new EventDispatcher<ObserverUi, {
@@ -69,12 +71,19 @@ export class ObserverUi {
         hud.onSidebarTabClick.subscribe(() => {
             this.sound.play(SoundKey.GUITabSound, ChannelType.Ui);
         });
-        hud.onCommandBarButtonClick.subscribe((buttonType: any) => {
+        hud.onCommandBarButtonClick.subscribe((buttonType: CommandBarButtonType) => {
             switch (buttonType) {
-                case 'BugReport':
+                case CommandBarButtonType.BugReport:
                     if (this.discordUrl) {
-                        this.gameMenu.open();
-                        this.messageBoxApi.show(React.createElement('div', {}, 'Bug Report'), this.strings.get('GUI:OK'));
+                        const wasMenuOpen = Boolean(this.gameMenu.getCurrentScreen());
+                        if (!wasMenuOpen) {
+                            this.gameMenu.open();
+                        }
+                        this.messageBoxApi.show(React.createElement(ReportBug, { discordUrl: this.discordUrl, strings: this.strings }), this.strings.get('GUI:OK'), () => {
+                            if (!wasMenuOpen) {
+                                this.gameMenu.close();
+                            }
+                        });
                     }
                     break;
             }

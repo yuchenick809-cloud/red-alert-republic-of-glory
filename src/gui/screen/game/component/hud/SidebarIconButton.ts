@@ -8,7 +8,8 @@ export type SidebarIconButtonProps = UiComponentProps & {
     palette?: any;
     x?: number;
     y?: number;
-    onClick?: () => void;
+    onClick?: (e?: any) => void;
+    onRightClick?: (e?: any) => void;
     tooltip?: string;
     toggle?: boolean;
     disabled?: boolean;
@@ -17,15 +18,18 @@ export class SidebarIconButton extends UiComponent<SidebarIconButtonProps> {
     sprite: any;
     toggle?: boolean;
     disabled: boolean;
-    handleMouseDown: () => void;
+    handleMouseDown: (e?: any) => void;
     onDocumentMouseUp: () => void;
     constructor(props: SidebarIconButtonProps) {
         super(props);
         this.toggle = this.props.toggle;
         this.disabled = !!this.props.disabled;
-        this.handleMouseDown = () => {
+        this.handleMouseDown = (e?: any) => {
             if (this.disabled)
                 return;
+            if (e && e.button !== 0 && !(e.button === 2 && this.props.onRightClick)) {
+                return;
+            }
             if (this.toggle === undefined) {
                 this.sprite.setFrame((this.props.imageFrameOffset ?? 0) + 1);
             }
@@ -46,14 +50,27 @@ export class SidebarIconButton extends UiComponent<SidebarIconButtonProps> {
         return new UiObject(new THREE.Object3D());
     }
     defineChildren() {
-        const { image, imageFrameOffset, palette, x, y, onClick, tooltip, } = this.props;
+        const { image, imageFrameOffset, palette, x, y, onClick, onRightClick, tooltip, } = this.props;
         return jsx("sprite", {
             image,
             palette,
             x,
             y,
             frame: this.getBaseFrameNo(imageFrameOffset ?? 0),
-            onClick: (e: any) => e.button === 0 && !this.disabled && onClick?.(),
+            onClick: (e: any) => {
+                if (this.disabled)
+                    return;
+                if (e.isTouch && e.button === 0 && e.touchDuration && e.touchDuration > 350 && onRightClick) {
+                    onRightClick(e);
+                    return;
+                }
+                if (e.button === 0) {
+                    onClick?.(e);
+                }
+                else if (e.button === 2) {
+                    onRightClick?.(e);
+                }
+            },
             onMouseDown: this.handleMouseDown,
             tooltip,
             ref: (e: any) => (this.sprite = e),
@@ -65,13 +82,16 @@ export class SidebarIconButton extends UiComponent<SidebarIconButtonProps> {
     setToggleState(toggle: boolean) {
         if (this.toggle !== toggle) {
             this.toggle = toggle;
-            this.sprite.setFrame(this.getBaseFrameNo(this.props.imageFrameOffset ?? 0));
+            this.sprite?.setFrame(this.getBaseFrameNo(this.props.imageFrameOffset ?? 0));
         }
+    }
+    setTooltip(tooltip: string) {
+        this.sprite?.setTooltip(tooltip);
     }
     setDisabled(disabled: boolean) {
         if (disabled !== this.disabled) {
             this.disabled = disabled;
-            this.sprite.setFrame(this.getBaseFrameNo(this.props.imageFrameOffset ?? 0));
+            this.sprite?.setFrame(this.getBaseFrameNo(this.props.imageFrameOffset ?? 0));
         }
     }
     onDispose() {

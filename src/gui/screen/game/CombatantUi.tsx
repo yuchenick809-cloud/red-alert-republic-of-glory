@@ -45,6 +45,9 @@ export class CombatantUi {
     private beaconMode?: BeaconMode;
     private planningMode?: PlanningMode;
     private specialMode?: SpecialActionMode;
+    private currentHud?: any;
+    private lastPlanningActive?: boolean;
+    private lastBeaconActive?: boolean;
     public worldInteraction?: any;
     constructor(private game: any, private player: any, private isSinglePlayer: boolean, private actionQueue: any, private actionFactory: any, private sidebarModel: any, private renderer: any, private worldScene: any, private soundHandler: any, private messageList: any, private sound: any, private eva: any, private worldInteractionFactory: any, private gameMenu: any, private pointer: any, private runtimeVars: any, private speedCheat: any, private strings: any, private tauntHandler: any, private renderableManager: any, private superWeaponFxHandler: any, private beaconFxHandler: any, private messageBoxApi: any, private discordUrl?: string) { }
     init(hud: any): void {
@@ -110,6 +113,10 @@ export class CombatantUi {
             this.pushAction(ActionType.SelectUnits, (action: any) => {
                 action.unitIds = unitSelection.getSelectedUnits().map((unit: any) => unit.id);
             });
+            this.syncCommandBarState();
+        });
+        worldInteraction.unitSelectionHandler.onControlGroupsChange.subscribe(() => {
+            this.syncCommandBarState();
         });
         worldInteraction.unitSelectionHandler.onUserSelectionUpdate.subscribe((event: any) => this.soundHandler.handleSelectionChangeEvent(event));
         worldInteraction.defaultActionHandler.onOrder.subscribe(({ orderType, terminal, feedbackType, feedbackUnit, target }: any) => {
@@ -142,16 +149,25 @@ export class CombatantUi {
                 this.soundHandler.handleAvailableObjectsUpdate?.(this.player.production.getAvailableObjects());
             }
         };
+        const onObjectRemoved = (gameObject: any) => {
+            updateAvailableObjects(gameObject);
+            if (gameObject.isTechno?.() && gameObject.owner === this.player) {
+                this.syncCommandBarState();
+            }
+        };
         const world = this.game.getWorld();
         this.sidebarModel.updateAvailableObjects(this.game.art);
         world.onObjectSpawned.subscribe(updateAvailableObjects);
-        world.onObjectRemoved.subscribe(updateAvailableObjects);
-        this.disposables.add(() => world.onObjectSpawned.unsubscribe(updateAvailableObjects), () => world.onObjectRemoved.unsubscribe(updateAvailableObjects));
+        world.onObjectRemoved.subscribe(onObjectRemoved);
+        this.disposables.add(() => world.onObjectSpawned.unsubscribe(updateAvailableObjects), () => world.onObjectRemoved.unsubscribe(onObjectRemoved));
         this.disposables.add(this.game.events.subscribe(EventType.BuildingInfiltration, (event: any) => {
             if (event.source.owner === this.player) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
             }
         }), this.game.events.subscribe(EventType.ObjectOwnerChange, (event: any) => {
+            if (event.prevOwner === this.player || event.target.owner === this.player) {
+                this.syncCommandBarState();
+            }
             if (event.target.isBuilding?.() &&
                 (event.prevOwner === this.player || event.target.owner === this.player)) {
                 this.sidebarModel.updateAvailableObjects(this.game.art);
@@ -169,6 +185,14 @@ export class CombatantUi {
         });
         const updateSuperWeapons = (): void => {
             this.sidebarModel.updateSuperWeapons();
+            const planningActive = Boolean(this.planningMode?.isActive());
+            const beaconActive = Boolean(this.beaconMode && this.worldInteraction?.getMode() === this.beaconMode);
+            if (planningActive !== this.lastPlanningActive || beaconActive !== this.lastBeaconActive) {
+                this.lastPlanningActive = planningActive;
+                this.lastBeaconActive = beaconActive;
+                this.currentHud?.setCommandBarButtonToggle(CommandBarButtonType.PlanningMode, planningActive);
+                this.currentHud?.setCommandBarButtonToggle(CommandBarButtonType.Beacon, beaconActive);
+            }
             if (this.specialMode &&
                 this.worldInteraction?.getMode() === this.specialMode &&
                 !this.player.superWeaponsTrait
@@ -201,6 +225,9 @@ export class CombatantUi {
     private initHudEventListeners(hud: any, sellMode: SellMode, repairMode: RepairMode, beaconMode: BeaconMode, worldInteraction: any): void {
         this.hudDisposables.dispose();
         this.hudDisposables = new CompositeDisposable();
+        this.currentHud = hud;
+        this.lastPlanningActive = undefined;
+        this.lastBeaconActive = undefined;
         const onSidebarSlotClick = (event: any) => this.handleSidebarSlotClick(event);
         const onSidebarTabClick = () => this.sound.play(SoundKey.GUITabSound, ChannelType.Ui);
         const onRepairButtonClick = () => {
@@ -234,19 +261,38 @@ export class CombatantUi {
         this.hudDisposables.add(() => hud.onCreditsTick.unsubscribe(onCreditsTick), () => hud.onMessagesTick.unsubscribe(onMessagesTick), () => hud.onScrollButtonClick.unsubscribe(onScrollButtonClick));
         let hasShownPlanningModeIntro = false;
         const unitSelectionHandler = worldInteraction.unitSelectionHandler;
-        const onCommandBarButtonClick = (buttonType: CommandBarButtonType) => {
+        const onCommandBarButtonAction = (actionEvent: any) => {
+            const buttonType: CommandBarButtonType = actionEvent.buttonType;
+            if (actionEvent.button === 2 &&
+                buttonType !== CommandBarButtonType.Team01 &&
+                buttonType !== CommandBarButtonType.Team02 &&
+                buttonType !== CommandBarButtonType.Team03) {
+                return;
+            }
             switch (buttonType) {
-                case CommandBarButtonType.BugReport:
+                case CommandBarButtonType.BugReport: {
                     if (!this.discordUrl) {
                         break;
                     }
-                    this.gameMenu.open();
-                    this.messageBoxApi.show(React.createElement(ReportBug, { discordUrl: this.discordUrl, strings: this.strings }), this.strings.get('GUI:OK'));
-                    break;
-                case CommandBarButtonType.Beacon:
-                    if (worldInteraction.getMode() !== beaconMode) {
-                        worldInteraction.setMode(beaconMode);
+                    const wasMenuOpen = Boolean(this.gameMenu.getCurrentScreen());
+                    if (!wasMenuOpen) {
+                        this.gameMenu.open();
                     }
+                    this.messageBoxApi.show(React.createElement(ReportBug, { discordUrl: this.discordUrl, strings: this.strings }), this.strings.get('GUI:OK'), () => {
+                        if (!wasMenuOpen) {
+                            this.gameMenu.close();
+                        }
+                    });
+                    break;
+                }
+                case CommandBarButtonType.Beacon:
+                    if (this.isSinglePlayer) {
+                        this.handleInvalidCommand('单人遭遇战模式暂不支持放置队友信标');
+                        break;
+                    }
+                    worldInteraction.setMode(worldInteraction.getMode() === beaconMode ? undefined : beaconMode);
+                    this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+                    this.syncCommandBarState();
                     break;
                 case CommandBarButtonType.Cheer:
                     this.pushOrder(OrderType.Cheer, undefined);
@@ -278,18 +324,19 @@ export class CombatantUi {
                             this.messageList.addUiFeedbackMessage(this.strings.get('MSG:PlanningModeIntro1Button'));
                         }
                     }
+                    this.syncCommandBarState();
                     break;
                 case CommandBarButtonType.Stop:
                     this.handleStop();
                     break;
                 case CommandBarButtonType.Team01:
-                    this.handleCommandBarTeam(1, unitSelectionHandler);
+                    this.handleCommandBarTeam(1, unitSelectionHandler, actionEvent);
                     break;
                 case CommandBarButtonType.Team02:
-                    this.handleCommandBarTeam(2, unitSelectionHandler);
+                    this.handleCommandBarTeam(2, unitSelectionHandler, actionEvent);
                     break;
                 case CommandBarButtonType.Team03:
-                    this.handleCommandBarTeam(3, unitSelectionHandler);
+                    this.handleCommandBarTeam(3, unitSelectionHandler, actionEvent);
                     break;
                 case CommandBarButtonType.TypeSelect:
                     unitSelectionHandler.selectByType();
@@ -298,8 +345,9 @@ export class CombatantUi {
                     console.warn(`[CombatantUi] Unhandled command bar button ${buttonType}`);
             }
         };
-        hud.onCommandBarButtonClick.subscribe(onCommandBarButtonClick);
-        this.hudDisposables.add(() => hud.onCommandBarButtonClick.unsubscribe(onCommandBarButtonClick));
+        hud.onCommandBarButtonAction.subscribe(onCommandBarButtonAction);
+        this.hudDisposables.add(() => hud.onCommandBarButtonAction.unsubscribe(onCommandBarButtonAction));
+        this.syncCommandBarState();
     }
     private handleSidebarSlotClick(rawEvent: any): void {
         if (!this.worldInteraction?.isEnabled()) {
@@ -400,6 +448,9 @@ export class CombatantUi {
         const unitSelection = this.game.getUnitSelection();
         const selectionHash = unitSelection.getHash();
         const selectedUnits = unitSelection.getSelectedUnits();
+        if (!target && !selectedUnits.length) {
+            return;
+        }
         const lastAction = this.actionQueue.getLast() as any;
         if (lastAction &&
             lastAction instanceof OrderUnitsAction &&
@@ -492,8 +543,23 @@ export class CombatantUi {
             KeyCommandType.TeamCreate_9,
             KeyCommandType.TeamCreate_10,
         ].forEach((commandType, index) => {
-            worldInteraction.registerKeyCommand(commandType, () => unitSelectionHandler.createGroup((index + 1) % 10));
+            worldInteraction.registerKeyCommand(commandType, () => this.handleTeamCreate((index + 1) % 10, unitSelectionHandler));
         });
+        [
+            KeyCommandType.TeamAppend_1,
+            KeyCommandType.TeamAppend_2,
+            KeyCommandType.TeamAppend_3,
+            KeyCommandType.TeamAppend_4,
+            KeyCommandType.TeamAppend_5,
+            KeyCommandType.TeamAppend_6,
+            KeyCommandType.TeamAppend_7,
+            KeyCommandType.TeamAppend_8,
+            KeyCommandType.TeamAppend_9,
+            KeyCommandType.TeamAppend_10,
+        ].forEach((commandType, index) => {
+            worldInteraction.registerKeyCommand(commandType, () => this.handleTeamAppend((index + 1) % 10, unitSelectionHandler));
+        });
+        worldInteraction.registerKeyCommand(KeyCommandType.TeamUnassign, () => this.handleTeamUnassign(unitSelectionHandler));
         [
             KeyCommandType.TeamAddSelect_1,
             KeyCommandType.TeamAddSelect_2,
@@ -625,6 +691,7 @@ export class CombatantUi {
                         this.messageList.addUiFeedbackMessage(this.strings.get('MSG:PlanningModeIntro1Key'));
                     }
                 }
+                this.syncCommandBarState();
             },
         });
         worldInteraction.registerKeyCommand(KeyCommandType.ScatterObject, () => {
@@ -680,9 +747,12 @@ export class CombatantUi {
             worldInteraction.registerKeyCommand(commandType, () => this.tauntHandler?.sendTaunt(index + 1));
         });
         worldInteraction.registerKeyCommand(KeyCommandType.PlaceBeacon, () => {
-            if (worldInteraction.getMode() !== this.beaconMode) {
-                worldInteraction.setMode(this.beaconMode);
+            if (this.isSinglePlayer) {
+                this.handleInvalidCommand('单人遭遇战模式暂不支持放置队友信标');
+                return;
             }
+            worldInteraction.setMode(worldInteraction.getMode() === this.beaconMode ? undefined : this.beaconMode);
+            this.syncCommandBarState();
         });
         const centerViewCmd = new CenterViewCmd(unitSelectionHandler, mapPanningHelper, this.worldScene.cameraPan);
         worldInteraction.registerKeyCommand(KeyCommandType.CenterView, centerViewCmd);
@@ -727,18 +797,138 @@ export class CombatantUi {
             });
         }
     }
-    private handleCommandBarTeam(team: number, unitSelectionHandler: any): void {
-        const groupUnits = unitSelectionHandler.getGroupUnits(team);
-        if (!groupUnits.length) {
-            unitSelectionHandler.createGroup(team);
+    private formatTeamLabel(team: number, padTwoDigits: boolean = false): string {
+        const displayNum = team === 0 ? 10 : team;
+        if (padTwoDigits) {
+            return `${String(displayNum).padStart(2, '0')} 小队`;
+        }
+        return `${displayNum} 号小队`;
+    }
+    private handleTeamCreate(team: number, unitSelectionHandler: any, padTwoDigits: boolean = false): void {
+        const label = this.formatTeamLabel(team, padTwoDigits);
+        const result = unitSelectionHandler.createGroup(team);
+        if (result.action === 'created') {
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+            this.messageList.addUiFeedbackMessage(`已编入 ${label}（${result.count} 个单位）｜右键按钮或 Ctrl+Backspace 可取消编队`);
+        }
+        else if (result.action === 'cleared') {
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+            this.messageList.addUiFeedbackMessage(`已取消 ${label} 编队（原 ${result.count} 个单位）`);
+        }
+        else if (result.action === 'ignored') {
+            this.handleInvalidCommand('只能将己方单位编入小队');
+        }
+        else {
+            this.handleInvalidCommand(`${label} 当前未编队，请先选中己方单位`);
+        }
+        this.syncCommandBarState();
+    }
+    private handleTeamAppend(team: number, unitSelectionHandler: any, padTwoDigits: boolean = false): void {
+        const label = this.formatTeamLabel(team, padTwoDigits);
+        const result = unitSelectionHandler.appendToGroup(team);
+        if (result.ignored) {
+            this.handleInvalidCommand('只能将己方单位加入小队');
+        }
+        else if (result.added > 0) {
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+            this.messageList.addUiFeedbackMessage(`已追加 ${result.added} 个单位到 ${label}（共 ${result.total} 个）`);
+        }
+        else if (result.total > 0 && unitSelectionHandler.getSelectedUnits().length > 0) {
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+            this.messageList.addUiFeedbackMessage(`所选单位已在 ${label} 中（共 ${result.total} 个）`);
+        }
+        else {
+            this.handleInvalidCommand('请先选中己方单位再追加编队');
+        }
+        this.syncCommandBarState();
+    }
+    private handleTeamUnassign(unitSelectionHandler: any): void {
+        const removedCount = unitSelectionHandler.removeSelectedFromGroups();
+        if (removedCount > 0) {
+            this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+            this.messageList.addUiFeedbackMessage(`已取消 ${removedCount} 个选中单位的编队`);
+        }
+        else {
+            this.handleInvalidCommand('当前选中单位尚未加入任何编队');
+        }
+        this.syncCommandBarState();
+    }
+    private handleCommandBarTeam(team: number, unitSelectionHandler: any, actionEvent?: any): void {
+        const label = this.formatTeamLabel(team, true);
+        if (actionEvent?.button === 2) {
+            const removedCount = unitSelectionHandler.clearGroup(team);
+            if (removedCount > 0) {
+                this.sound.play(SoundKey.GenericClick, ChannelType.Ui);
+                this.messageList.addUiFeedbackMessage(`已取消 ${label} 编队（原 ${removedCount} 个单位）`);
+            }
+            else {
+                this.handleInvalidCommand(`${label} 当前未编队`);
+            }
+            this.syncCommandBarState();
             return;
         }
-        if (unitSelectionHandler.getSelectedUnits().some((unit: any) => groupUnits.includes(unit))) {
+        if (actionEvent?.ctrlKey) {
+            this.handleTeamCreate(team, unitSelectionHandler, true);
+            return;
+        }
+        const groupUnits = unitSelectionHandler.getGroupUnits(team);
+        if (actionEvent?.shiftKey) {
+            const selectedFriendly = unitSelectionHandler
+                .getSelectedUnits()
+                .filter((unit: any) => !this.player || unit.owner === this.player);
+            const hasNewUnits = selectedFriendly.some((unit: any) => !groupUnits.includes(unit));
+            if (hasNewUnits) {
+                this.handleTeamAppend(team, unitSelectionHandler, true);
+            }
+            else if (groupUnits.length) {
+                unitSelectionHandler.addGroupToSelection(team);
+                this.worldInteraction?.targetLines?.forceShow?.();
+            }
+            else {
+                this.handleInvalidCommand('请先选中己方单位再追加编队');
+            }
+            return;
+        }
+        if (!groupUnits.length) {
+            this.handleTeamCreate(team, unitSelectionHandler, true);
+            return;
+        }
+        const selectedUnits = unitSelectionHandler.getSelectedUnits();
+        const isExactTeamSelected = selectedUnits.length === groupUnits.length &&
+            selectedUnits.every((unit: any) => groupUnits.includes(unit));
+        if (isExactTeamSelected) {
             new CenterGroupCmd(team, unitSelectionHandler, new MapPanningHelper(this.game.map), this.worldScene.cameraPan).execute();
         }
         else {
             unitSelectionHandler.selectGroup(team);
+            this.worldInteraction?.targetLines?.forceShow?.();
         }
+    }
+    private syncCommandBarState(): void {
+        if (!this.currentHud || !this.worldInteraction) {
+            return;
+        }
+        const unitSelectionHandler = this.worldInteraction.unitSelectionHandler;
+        const teamButtons: Array<[CommandBarButtonType, number]> = [
+            [CommandBarButtonType.Team01, 1],
+            [CommandBarButtonType.Team02, 2],
+            [CommandBarButtonType.Team03, 3],
+        ];
+        for (const [buttonType, team] of teamButtons) {
+            const units = unitSelectionHandler.getGroupUnits(team);
+            const label = this.formatTeamLabel(team, true);
+            this.currentHud.setCommandBarButtonToggle(buttonType, units.length > 0);
+            const tooltip = units.length > 0
+                ? `${label}（${units.length} 个单位）\n左键：选中 / 再次点击居中｜右键：取消编队\nCtrl+左键：重编｜Shift+左键：追加｜Ctrl+Backspace：移出所选`
+                : `${label}（空）\n左键：将当前选中单位编入 ${team} 号小队（Ctrl+${team}）`;
+            this.currentHud.setCommandBarButtonTooltip(buttonType, tooltip);
+        }
+        const planningActive = Boolean(this.planningMode?.isActive());
+        const beaconActive = Boolean(this.beaconMode && this.worldInteraction.getMode() === this.beaconMode);
+        this.lastPlanningActive = planningActive;
+        this.lastBeaconActive = beaconActive;
+        this.currentHud.setCommandBarButtonToggle(CommandBarButtonType.PlanningMode, planningActive);
+        this.currentHud.setCommandBarButtonToggle(CommandBarButtonType.Beacon, beaconActive);
     }
     private handleInvalidCommand(message: string): void {
         this.sound.play(SoundKey.ScoldSound, ChannelType.Ui);

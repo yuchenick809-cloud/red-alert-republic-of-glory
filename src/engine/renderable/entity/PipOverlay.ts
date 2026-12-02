@@ -790,7 +790,7 @@ export class PipOverlay {
             this.lastControlGroup = controlGroup;
             this.invalidatedElements[3] = true;
         }
-        if (this.invalidatedElements[3] && selectionLevel >= SELECTION_LEVEL_MAP[3]) {
+        if (this.invalidatedElements[3] && (controlGroup === undefined || selectionLevel >= SELECTION_LEVEL_MAP[3])) {
             this.invalidatedElements[3] = undefined;
             this.updateControlGroupSprite(controlGroup);
         }
@@ -972,6 +972,8 @@ export class PipOverlay {
     private updateControlGroupSprite(groupNumber: number | undefined): void {
         if (this.controlGroupSprite) {
             this.rootObj!.remove(this.controlGroupSprite);
+            this.controlGroupSprite.geometry?.dispose?.();
+            this.controlGroupSprite = undefined;
         }
         if (groupNumber !== undefined) {
             const sprite = this.createControlGroupSprite(groupNumber);

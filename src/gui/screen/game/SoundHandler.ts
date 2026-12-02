@@ -274,6 +274,9 @@ export class SoundHandler {
         }
     }
     handleOrderPushed(unit: any, orderType: any, feedbackType: any): void {
+        if (!unit?.rules) {
+            return;
+        }
         const now = Date.now();
         if (!this.lastFeedbackTime || now - this.lastFeedbackTime >= 250) {
             let sound: string | undefined;

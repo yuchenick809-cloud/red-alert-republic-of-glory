@@ -364,5 +364,9 @@
     "ts:mapunsupportedterrain": "所选地图使用了不受支持的地形（%s）。",
     "GUI:OKAY": "确定",
     "GUI:LoadingFileExplorer": "正在加载文件浏览器...",
-    "GUI:AlmostReady": "几乎准备就绪..."
+    "GUI:AlmostReady": "几乎准备就绪...",
+    "txt_unassign_team": "取消所选单位编队",
+    "txt_unassign_team_desc": "将当前选中的己方单位从所属编队中移出，取消其编队编号。",
+    "txt_append_team": "追加单位到 %s 号小队",
+    "txt_append_team_desc": "将当前选中的己方单位追加到指定编队中，不覆盖原有成员。"
 }

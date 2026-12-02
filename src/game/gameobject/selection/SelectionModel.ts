@@ -41,7 +41,7 @@ export class SelectionModel {
     getControlGroupNumber(): number | undefined {
         return this.controlGroupNumber;
     }
-    setControlGroupNumber(number: number): void {
+    setControlGroupNumber(number: number | undefined): void {
         this.controlGroupNumber = number;
     }
 }

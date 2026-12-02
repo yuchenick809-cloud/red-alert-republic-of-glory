@@ -250,6 +250,83 @@ export const configurableCmds = new Map<KeyCommandType, CommandConfig>([
         },
     ],
     [
+        KeyCommandType.TeamUnassign,
+        {
+            label: (e) => e.get("txt_unassign_team"),
+            desc: (e) => e.get("txt_unassign_team_desc"),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_1,
+        {
+            label: (e) => e.get("txt_append_team", 1),
+            desc: (e) => e.get("txt_append_team_desc", 1),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_2,
+        {
+            label: (e) => e.get("txt_append_team", 2),
+            desc: (e) => e.get("txt_append_team_desc", 2),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_3,
+        {
+            label: (e) => e.get("txt_append_team", 3),
+            desc: (e) => e.get("txt_append_team_desc", 3),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_4,
+        {
+            label: (e) => e.get("txt_append_team", 4),
+            desc: (e) => e.get("txt_append_team_desc", 4),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_5,
+        {
+            label: (e) => e.get("txt_append_team", 5),
+            desc: (e) => e.get("txt_append_team_desc", 5),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_6,
+        {
+            label: (e) => e.get("txt_append_team", 6),
+            desc: (e) => e.get("txt_append_team_desc", 6),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_7,
+        {
+            label: (e) => e.get("txt_append_team", 7),
+            desc: (e) => e.get("txt_append_team_desc", 7),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_8,
+        {
+            label: (e) => e.get("txt_append_team", 8),
+            desc: (e) => e.get("txt_append_team_desc", 8),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_9,
+        {
+            label: (e) => e.get("txt_append_team", 9),
+            desc: (e) => e.get("txt_append_team_desc", 9),
+        },
+    ],
+    [
+        KeyCommandType.TeamAppend_10,
+        {
+            label: (e) => e.get("txt_append_team", 10),
+            desc: (e) => e.get("txt_append_team_desc", 10),
+        },
+    ],
+    [
         KeyCommandType.TeamAddSelect_1,
         {
             label: (e) => e.get("txt_add_select_team", 1),

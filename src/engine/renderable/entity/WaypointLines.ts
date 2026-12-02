@@ -202,15 +202,16 @@ export class WaypointLines {
             obj: unit,
             position: unit.position.worldPosition.clone(),
         };
+        const initialTargetPosition = hasTarget
+            ? this.computeInitialTargetPosition(unit.unitOrderTrait.targetLinesConfig!)
+            : undefined;
         const initialTargetVertex: LineVertex = {
             type: VertexType.InitialTarget,
-            enabled: hasTarget &&
+            enabled: Boolean(initialTargetPosition) &&
                 (!unit.unitOrderTrait.waypointPath || !unit.unitOrderTrait.currentWaypoint),
             lineHead: true,
             obj: unit,
-            position: hasTarget
-                ? this.computeInitialTargetPosition(unit.unitOrderTrait.targetLinesConfig!).clone()
-                : new THREE.Vector3(),
+            position: initialTargetPosition ? initialTargetPosition.clone() : new THREE.Vector3(),
         };
         linePath.vertices.push(sourceVertex, initialTargetVertex);
         if (currentWaypoint) {
@@ -241,11 +242,11 @@ export class WaypointLines {
                 position = unit.position.worldPosition;
             }
             else if (vertex.type === VertexType.InitialTarget) {
-                enabled = hasTarget &&
-                    (!unit.unitOrderTrait.waypointPath || !unit.unitOrderTrait.currentWaypoint);
                 if (hasTarget && vertex.obj) {
                     position = this.computeInitialTargetPosition(vertex.obj.unitOrderTrait.targetLinesConfig!);
                 }
+                enabled = Boolean(position) &&
+                    (!unit.unitOrderTrait.waypointPath || !unit.unitOrderTrait.currentWaypoint);
             }
             else {
                 enabled = hasWaypoint;
@@ -289,15 +290,17 @@ export class WaypointLines {
             }
         }
     }
-    private computeInitialTargetPosition(config: TargetLinesConfig): THREE.Vector3 {
+    private computeInitialTargetPosition(config: TargetLinesConfig): THREE.Vector3 | undefined {
         if (config.pathNodes && config.pathNodes.length) {
             const node = config.pathNodes[0];
-            return Coords.tile3dToWorld(node.tile.rx + 0.5, node.tile.ry + 0.5, node.tile.z + (node.onBridge?.tileElevation ?? 0));
+            if (node?.tile) {
+                return Coords.tile3dToWorld(node.tile.rx + 0.5, node.tile.ry + 0.5, node.tile.z + (node.onBridge?.tileElevation ?? 0));
+            }
         }
-        if (config.target) {
+        if (config.target?.position?.worldPosition) {
             return config.target.position.worldPosition;
         }
-        throw new Error("No target and no pathNodes found");
+        return undefined;
     }
     dispose(): void {
         this.sourceLinePaths.forEach(linePath => linePath.lineObj?.dispose());
