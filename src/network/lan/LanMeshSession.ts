@@ -58,13 +58,15 @@ type ControlEnvelope =
         payload: unknown;
     };
 
-type LinkRole = 'inviter' | 'joiner' | 'mesh-offerer' | 'mesh-answerer';
+type LinkRole = 'inviter' | 'joiner' | 'mesh-offerer' | 'mesh-answerer' | 'ws-relay';
 type LinkStatus = 'connecting' | 'connected' | 'closed';
+type LinkTransport = 'webrtc' | 'ws-relay';
 
 interface LinkContext {
     key: string;
+    transport: LinkTransport;
     peer?: LanPeerIdentity;
-    pc: RTCPeerConnection;
+    pc?: RTCPeerConnection;
     channel?: RTCDataChannel;
     role: LinkRole;
     status: LinkStatus;
@@ -94,6 +96,7 @@ export interface LanMeshSnapshot {
     isInRoom: boolean;
     roomReady: boolean;
     directPeerCount: number;
+    transportMode: 'ws-relay' | 'webrtc' | 'idle';
     members: LanMemberSnapshot[];
     activeQrPayloadText: string;
     activeQrPayloadKind?: 'invite' | 'join-response';
@@ -156,6 +159,14 @@ export class LanMeshSession {
     private readonly directLinks = new Map<string, LinkContext>();
     private pendingInvite?: PendingInvite;
     private activeQrPayload?: ActiveQrPayload;
+    private relayWs?: WebSocket;
+    private relayRoomId?: string;
+    private relayKeepaliveTimer?: number;
+    private pendingRelayJoin?: {
+        resolve: () => void;
+        reject: (err: Error) => void;
+        timer: number;
+    };
 
     public readonly onSnapshotChange = new EventDispatcher<this, LanMeshSnapshot>();
     public readonly onLog = new EventDispatcher<this, LanMeshLogEntry>();
@@ -187,10 +198,295 @@ export class LanMeshSession {
         }
         this.self.name = trimmed.slice(0, 24);
         this.members.set(this.self.id, { ...this.self });
+        if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN && this.relayRoomId) {
+            this.relayWs.send(JSON.stringify({
+                type: 'ws_peer_update',
+                name: this.self.name,
+            }));
+        }
         if (this.isInRoom()) {
             this.broadcastRoomSync();
         }
         this.dispatchSnapshot();
+    }
+
+    async attachWsRelayHost(roomId?: string): Promise<void> {
+        if (roomId && !this.roomId) {
+            this.roomId = roomId;
+            this.members.set(this.self.id, { ...this.self });
+        }
+        this.ensureRoom();
+        const activeRoomId = this.roomId!;
+        if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN && this.relayRoomId === activeRoomId) {
+            return;
+        }
+        const ws = await this.openRelaySocket();
+        this.relayRoomId = activeRoomId;
+        ws.send(JSON.stringify({
+            type: 'ws_room_host',
+            roomId: activeRoomId,
+            peer: { ...this.self },
+        }));
+        this.log('info', `房间 ${activeRoomId} 已启用局域网高速 WebSocket 中继直连。`);
+        this.dispatchSnapshot();
+    }
+
+    async joinWsRelayRoom(roomId: string): Promise<void> {
+        const normalizedRoomId = roomId.trim();
+        if (!normalizedRoomId) {
+            throw new Error('无效的局域网房间号。');
+        }
+        this.reset();
+        this.roomId = normalizedRoomId;
+        this.members.set(this.self.id, { ...this.self });
+        this.dispatchSnapshot();
+
+        const ws = await this.openRelaySocket();
+        this.relayRoomId = normalizedRoomId;
+
+        await new Promise<void>((resolve, reject) => {
+            const timer = window.setTimeout(() => {
+                this.pendingRelayJoin = undefined;
+                reject(new Error('连接局域网房间超时，请刷新房间列表后重试。'));
+            }, 6000);
+            this.pendingRelayJoin = { resolve, reject, timer };
+            ws.send(JSON.stringify({
+                type: 'ws_room_join',
+                roomId: normalizedRoomId,
+                peer: { ...this.self },
+            }));
+        });
+        this.log('info', `已通过局域网高速中继加入房间 ${normalizedRoomId}。`);
+        this.dispatchSnapshot();
+    }
+
+    private openRelaySocket(): Promise<WebSocket> {
+        if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+            return Promise.resolve(this.relayWs);
+        }
+        this.closeRelaySocket(false);
+        return new Promise<WebSocket>((resolve, reject) => {
+            const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const url = `${proto}//${window.location.host}/ws/lan`;
+            let settled = false;
+            const ws = new WebSocket(url);
+            this.relayWs = ws;
+
+            const openTimer = window.setTimeout(() => {
+                if (!settled) {
+                    settled = true;
+                    try {
+                        ws.close();
+                    } catch {}
+                    reject(new Error('连接本地局域网服务端超时。'));
+                }
+            }, 5000);
+
+            ws.onopen = () => {
+                if (settled) return;
+                settled = true;
+                window.clearTimeout(openTimer);
+                this.relayKeepaliveTimer = window.setInterval(() => {
+                    if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN) {
+                        try {
+                            this.relayWs.send(JSON.stringify({ type: 'ping', ts: Date.now() }));
+                        } catch {}
+                    }
+                }, 15000);
+                resolve(ws);
+            };
+
+            ws.onmessage = (event) => {
+                this.handleRelaySocketMessage(String(event.data));
+            };
+
+            ws.onerror = () => {
+                if (!settled) {
+                    settled = true;
+                    window.clearTimeout(openTimer);
+                    reject(new Error('无法连接到本地局域网服务端 /ws/lan。'));
+                }
+            };
+
+            ws.onclose = () => {
+                if (!settled) {
+                    settled = true;
+                    window.clearTimeout(openTimer);
+                    reject(new Error('本地局域网中继连接已关闭。'));
+                }
+                if (this.relayWs === ws) {
+                    this.handleRelaySocketClosed();
+                }
+            };
+        });
+    }
+
+    private handleRelaySocketMessage(raw: string): void {
+        let msg: any;
+        try {
+            msg = JSON.parse(raw);
+        }
+        catch {
+            return;
+        }
+        if (!msg || typeof msg !== 'object') {
+            return;
+        }
+
+        if (msg.type === 'ws_relay_error') {
+            const errMsg = String(msg.message || '局域网中继加入失败。');
+            if (this.pendingRelayJoin) {
+                const pending = this.pendingRelayJoin;
+                this.pendingRelayJoin = undefined;
+                window.clearTimeout(pending.timer);
+                pending.reject(new Error(errMsg));
+            }
+            this.log('error', errMsg);
+            return;
+        }
+
+        if (msg.type === 'ws_room_peers' || msg.type === 'ws_peer_joined') {
+            if (msg.roomId && this.roomId && msg.roomId !== this.roomId) {
+                return;
+            }
+            const peers: LanPeerIdentity[] = Array.isArray(msg.peers) ? msg.peers : [];
+            this.syncRelayPeers(peers);
+            if (msg.type === 'ws_peer_joined' && msg.peer?.id && msg.peer.id !== this.self.id) {
+                this.log('info', `${msg.peer.name} 已通过局域网高速中继加入房间。`);
+            }
+            if (this.pendingRelayJoin) {
+                const pending = this.pendingRelayJoin;
+                this.pendingRelayJoin = undefined;
+                window.clearTimeout(pending.timer);
+                pending.resolve();
+            }
+            this.dispatchSnapshot();
+            return;
+        }
+
+        if (msg.type === 'ws_peer_left') {
+            if (msg.roomId && this.roomId && msg.roomId !== this.roomId) {
+                return;
+            }
+            if (msg.peerId && msg.peerId !== this.self.id) {
+                this.removePeer(String(msg.peerId), msg.reason === 'left' ? 'left' : 'disconnect');
+            }
+            return;
+        }
+
+        if (msg.type === 'ws_relay_envelope') {
+            if (msg.roomId && this.roomId && msg.roomId !== this.roomId) {
+                return;
+            }
+            const fromPeerId = String(msg.fromPeerId || '');
+            let context = this.directLinks.get(fromPeerId);
+            if (!context && fromPeerId && fromPeerId !== this.self.id) {
+                const knownPeer = this.members.get(fromPeerId) ?? { id: fromPeerId, name: '局域网玩家' };
+                context = this.ensureRelayPeerLink(knownPeer);
+            }
+            if (context && msg.envelope && typeof msg.envelope === 'object') {
+                this.handleEnvelopeObject(context, msg.envelope as ControlEnvelope);
+            }
+        }
+    }
+
+    private syncRelayPeers(peers: LanPeerIdentity[]): void {
+        const activeIds = new Set<string>();
+        peers.forEach((peer) => {
+            if (!peer?.id) return;
+            activeIds.add(peer.id);
+            if (peer.id === this.self.id) {
+                this.members.set(this.self.id, { ...this.self });
+                return;
+            }
+            this.members.set(peer.id, { id: peer.id, name: peer.name });
+            this.ensureRelayPeerLink(peer);
+        });
+        for (const [peerId, link] of Array.from(this.directLinks.entries())) {
+            if (link.transport === 'ws-relay' && !activeIds.has(peerId)) {
+                this.linksByKey.delete(link.key);
+                this.directLinks.delete(peerId);
+                this.members.delete(peerId);
+            }
+        }
+    }
+
+    private ensureRelayPeerLink(peer: LanPeerIdentity): LinkContext {
+        const existing = this.directLinks.get(peer.id);
+        if (existing) {
+            existing.peer = { id: peer.id, name: peer.name };
+            if (existing.transport === 'ws-relay') {
+                existing.status = 'connected';
+            }
+            return existing;
+        }
+        const context: LinkContext = {
+            key: `ws-relay:${peer.id}`,
+            transport: 'ws-relay',
+            peer: { id: peer.id, name: peer.name },
+            role: 'ws-relay',
+            status: 'connected',
+        };
+        this.linksByKey.set(context.key, context);
+        this.directLinks.set(peer.id, context);
+        return context;
+    }
+
+    private handleRelaySocketClosed(): void {
+        if (this.relayKeepaliveTimer !== undefined) {
+            window.clearInterval(this.relayKeepaliveTimer);
+            this.relayKeepaliveTimer = undefined;
+        }
+        this.relayWs = undefined;
+        this.relayRoomId = undefined;
+        if (this.pendingRelayJoin) {
+            const pending = this.pendingRelayJoin;
+            this.pendingRelayJoin = undefined;
+            window.clearTimeout(pending.timer);
+            pending.reject(new Error('与局域网服务端的连接已断开。'));
+        }
+        let removedAny = false;
+        for (const [peerId, link] of Array.from(this.directLinks.entries())) {
+            if (link.transport === 'ws-relay') {
+                this.linksByKey.delete(link.key);
+                this.directLinks.delete(peerId);
+                this.members.delete(peerId);
+                removedAny = true;
+            }
+        }
+        if (removedAny) {
+            this.log('warn', '局域网中继连接断开，远程玩家已离线。');
+            this.dispatchSnapshot();
+        }
+    }
+
+    private closeRelaySocket(sendLeave: boolean): void {
+        if (this.relayKeepaliveTimer !== undefined) {
+            window.clearInterval(this.relayKeepaliveTimer);
+            this.relayKeepaliveTimer = undefined;
+        }
+        if (this.pendingRelayJoin) {
+            const pending = this.pendingRelayJoin;
+            this.pendingRelayJoin = undefined;
+            window.clearTimeout(pending.timer);
+            pending.reject(new Error('已取消加入局域网房间。'));
+        }
+        const ws = this.relayWs;
+        this.relayWs = undefined;
+        this.relayRoomId = undefined;
+        if (ws) {
+            if (sendLeave && ws.readyState === WebSocket.OPEN) {
+                try {
+                    ws.send(JSON.stringify({ type: 'ws_room_leave' }));
+                } catch {}
+            }
+            ws.onclose = null;
+            ws.onmessage = null;
+            ws.onerror = null;
+            try {
+                ws.close();
+            } catch {}
+        }
     }
 
     async createRoomInvite(): Promise<void> {
@@ -205,8 +501,9 @@ export class LanMeshSession {
         };
 
         this.log('info', '正在生成邀请二维码...');
-        await context.pc.setLocalDescription(await context.pc.createOffer());
-        await this.waitForIceGatheringComplete(context.pc);
+        const pc = context.pc!;
+        await pc.setLocalDescription(await pc.createOffer());
+        await this.waitForIceGatheringComplete(pc);
         this.logLinkDiagnostics(context, '邀请 Offer');
 
         const packet: LanInvitePacket = {
@@ -215,7 +512,7 @@ export class LanMeshSession {
             roomId: this.roomId!,
             inviteId,
             inviter: { ...this.self },
-            description: context.pc.localDescription!,
+            description: pc.localDescription!,
         };
 
         this.activeQrPayload = {
@@ -302,6 +599,7 @@ export class LanMeshSession {
 
     reset(): void {
         this.disposePendingInvite();
+        this.closeRelaySocket(true);
         Array.from(this.linksByKey.values()).forEach((context) => this.disposeLink(context));
         this.linksByKey.clear();
         this.directLinks.clear();
@@ -351,12 +649,17 @@ export class LanMeshSession {
                 return left.name.localeCompare(right.name, 'zh-Hans-CN');
             });
 
+        const hasWsRelay = Boolean(this.relayRoomId && this.relayWs && this.relayWs.readyState === WebSocket.OPEN)
+            || Array.from(this.directLinks.values()).some((link) => link.transport === 'ws-relay');
+        const hasWebRtc = Array.from(this.directLinks.values()).some((link) => link.transport === 'webrtc');
+
         return {
             self: { ...this.self },
             roomId: this.roomId,
             isInRoom: this.isInRoom(),
             roomReady: this.directLinks.size > 0,
             directPeerCount: Array.from(this.directLinks.values()).filter((context) => context.status === 'connected').length,
+            transportMode: hasWsRelay ? 'ws-relay' : hasWebRtc ? 'webrtc' : 'idle',
             members,
             activeQrPayloadText: this.activeQrPayload?.text ?? '',
             activeQrPayloadKind: this.activeQrPayload?.kind,
@@ -370,10 +673,12 @@ export class LanMeshSession {
     }
 
     private createOutgoingLink(peer: LanPeerIdentity | undefined, role: LinkRole): LinkContext {
+        const pc = createPeerConnection();
         const context: LinkContext = {
             key: generateId(),
+            transport: 'webrtc',
             peer,
-            pc: createPeerConnection(),
+            pc,
             role,
             status: 'connecting',
         };
@@ -382,7 +687,7 @@ export class LanMeshSession {
             this.directLinks.set(peer.id, context);
         }
         this.bindPeerEvents(context);
-        this.attachDataChannel(context, context.pc.createDataChannel('ra2-lan-room', {
+        this.attachDataChannel(context, pc.createDataChannel('ra2-lan-room', {
             ordered: true,
         }));
         this.dispatchSnapshot();
@@ -390,17 +695,19 @@ export class LanMeshSession {
     }
 
     private createIncomingLink(peer: LanPeerIdentity, role: LinkRole): LinkContext {
+        const pc = createPeerConnection();
         const context: LinkContext = {
             key: generateId(),
+            transport: 'webrtc',
             peer,
-            pc: createPeerConnection(),
+            pc,
             role,
             status: 'connecting',
         };
         this.linksByKey.set(context.key, context);
         this.directLinks.set(peer.id, context);
         this.bindPeerEvents(context);
-        context.pc.ondatachannel = (event) => {
+        pc.ondatachannel = (event) => {
             if (!this.linksByKey.has(context.key)) {
                 return;
             }
@@ -412,6 +719,9 @@ export class LanMeshSession {
 
     private bindPeerEvents(context: LinkContext): void {
         const { pc } = context;
+        if (!pc) {
+            return;
+        }
 
         pc.addEventListener('connectionstatechange', () => {
             if (!this.linksByKey.has(context.key)) {
@@ -481,11 +791,12 @@ export class LanMeshSession {
         this.members.set(packet.inviter.id, packet.inviter);
 
         const context = this.createIncomingLink(packet.inviter, 'joiner');
+        const pc = context.pc!;
         this.log('info', `正在加入房间 ${packet.roomId}，等待生成响应二维码...`);
 
-        await context.pc.setRemoteDescription(packet.description);
-        await context.pc.setLocalDescription(await context.pc.createAnswer());
-        await this.waitForIceGatheringComplete(context.pc);
+        await pc.setRemoteDescription(packet.description);
+        await pc.setLocalDescription(await pc.createAnswer());
+        await this.waitForIceGatheringComplete(pc);
         this.logLinkDiagnostics(context, '加入 Answer');
 
         const response: LanJoinResponsePacket = {
@@ -495,7 +806,7 @@ export class LanMeshSession {
             inviteId: packet.inviteId,
             inviterPeerId: packet.inviter.id,
             joiner: { ...this.self },
-            description: context.pc.localDescription!,
+            description: pc.localDescription!,
         };
 
         this.activeQrPayload = {
@@ -520,7 +831,7 @@ export class LanMeshSession {
         this.directLinks.set(packet.joiner.id, context);
         this.members.set(packet.joiner.id, packet.joiner);
         this.log('info', `正在接入 ${packet.joiner.name}...`);
-        await context.pc.setRemoteDescription(packet.description);
+        await context.pc!.setRemoteDescription(packet.description);
         this.pendingInvite = undefined;
         this.activeQrPayload = undefined;
         this.dispatchSnapshot();
@@ -618,6 +929,10 @@ export class LanMeshSession {
             return;
         }
 
+        this.handleEnvelopeObject(context, payload);
+    }
+
+    private handleEnvelopeObject(context: LinkContext, payload: ControlEnvelope): void {
         switch (payload.type) {
             case 'hello':
                 this.mergeMembers(payload.self, ...payload.members);
@@ -673,8 +988,9 @@ export class LanMeshSession {
 
         this.members.set(target.id, target);
         const context = this.createOutgoingLink(target, 'mesh-offerer');
-        await context.pc.setLocalDescription(await context.pc.createOffer());
-        await this.waitForIceGatheringComplete(context.pc);
+        const pc = context.pc!;
+        await pc.setLocalDescription(await pc.createOffer());
+        await this.waitForIceGatheringComplete(pc);
         this.logLinkDiagnostics(context, `对 ${target.name} 的 mesh Offer`);
 
         this.sendDirectEnvelope(relayContext.peer.id, {
@@ -683,7 +999,7 @@ export class LanMeshSession {
             source: { ...this.self },
             targetPeerId: target.id,
             signalType: 'offer',
-            description: context.pc.localDescription!,
+            description: pc.localDescription!,
         });
     }
 
@@ -704,9 +1020,10 @@ export class LanMeshSession {
                 return;
             }
             const context = this.createIncomingLink(payload.source, 'mesh-answerer');
-            await context.pc.setRemoteDescription(payload.description);
-            await context.pc.setLocalDescription(await context.pc.createAnswer());
-            await this.waitForIceGatheringComplete(context.pc);
+            const pc = context.pc!;
+            await pc.setRemoteDescription(payload.description);
+            await pc.setLocalDescription(await pc.createAnswer());
+            await this.waitForIceGatheringComplete(pc);
             this.logLinkDiagnostics(context, `对 ${payload.source.name} 的 mesh Answer`);
 
             this.sendDirectEnvelope(relayContext.peer.id, {
@@ -715,13 +1032,13 @@ export class LanMeshSession {
                 source: { ...this.self },
                 targetPeerId: payload.source.id,
                 signalType: 'answer',
-                description: context.pc.localDescription!,
+                description: pc.localDescription!,
             });
             return;
         }
 
         const existingLink = this.directLinks.get(payload.source.id);
-        if (!existingLink) {
+        if (!existingLink || !existingLink.pc) {
             throw new Error(`没有找到 ${payload.source.name} 的待完成直连。`);
         }
         await existingLink.pc.setRemoteDescription(payload.description);
@@ -765,8 +1082,29 @@ export class LanMeshSession {
     }
 
     private broadcastEnvelope(envelope: ControlEnvelope, excludedPeerId?: string): void {
-        Array.from(this.directLinks.values())
-            .filter((context) => context.peer && context.peer.id !== excludedPeerId && context.status === 'connected')
+        const connectedLinks = Array.from(this.directLinks.values())
+            .filter((context) => context.peer && context.peer.id !== excludedPeerId && context.status === 'connected');
+        const hasRelayTarget = connectedLinks.some((context) => context.transport === 'ws-relay');
+        if (hasRelayTarget) {
+            if (this.relayWs && this.relayWs.readyState === WebSocket.OPEN && this.relayRoomId) {
+                try {
+                    this.relayWs.send(JSON.stringify({
+                        type: 'ws_relay_envelope',
+                        roomId: this.relayRoomId,
+                        excludedPeerId,
+                        envelope,
+                    }));
+                }
+                catch (error) {
+                    this.log('warn', `通过局域网中继广播消息失败：${(error as Error).message}`);
+                }
+            }
+            else {
+                this.log('warn', '局域网中继通道未就绪，无法广播消息。');
+            }
+        }
+        connectedLinks
+            .filter((context) => context.transport === 'webrtc')
             .forEach((context) => {
                 try {
                     this.safeSend(context, envelope);
@@ -788,12 +1126,26 @@ export class LanMeshSession {
         }
         catch (error) {
             this.log('warn', `向 ${context.peer?.name ?? peerId} 发送联机消息失败：${(error as Error).message}`);
-            this.handleLinkClosed(context, 'disconnect');
+            if (context.transport === 'webrtc') {
+                this.handleLinkClosed(context, 'disconnect');
+            }
             throw error;
         }
     }
 
     private safeSend(context: LinkContext, envelope: ControlEnvelope): void {
+        if (context.transport === 'ws-relay') {
+            if (!this.relayWs || this.relayWs.readyState !== WebSocket.OPEN || !this.relayRoomId || !context.peer) {
+                throw new Error(`和 ${context.peer?.name ?? '未知玩家'} 的局域网中继通道尚未打开。`);
+            }
+            this.relayWs.send(JSON.stringify({
+                type: 'ws_relay_envelope',
+                roomId: this.relayRoomId,
+                targetPeerId: context.peer.id,
+                envelope,
+            }));
+            return;
+        }
         if (!context.channel || context.channel.readyState !== 'open') {
             throw new Error(`和 ${context.peer?.name ?? '未知玩家'} 的数据通道尚未打开。`);
         }
@@ -843,7 +1195,7 @@ export class LanMeshSession {
         catch {
         }
         try {
-            context.pc.close();
+            context.pc?.close();
         }
         catch {
         }
@@ -858,6 +1210,9 @@ export class LanMeshSession {
     }
 
     private logLinkDiagnostics(context: LinkContext, label: string): void {
+        if (!context.pc) {
+            return;
+        }
         const summary = summarizeSdpCandidates(context.pc.localDescription);
         this.log('info', `${label} 候选情况：${formatSdpCandidateSummary(summary)}。`);
         const warning = getSdpCandidateWarning(summary);

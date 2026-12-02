@@ -348,7 +348,7 @@ export class GameRes {
                 alert: async () => {},
                 confirm: async () => true,
             };
-            const importer = new ModImporter(this.strings, silentMsgBox, navigator.storage);
+            const importer = new ModImporter(this.strings, silentMsgBox, (navigator.storage ?? {}) as any);
             await importer.import(file, baseModRfsDir as any, true, (msg) => {
                 onProgress(`正在安装《共和国之辉》: ${msg}`);
             });
@@ -379,9 +379,10 @@ export class GameRes {
     }
     private async lookForGameFiles(rfsDir: RealFileSystemDir): Promise<boolean> {
         const entries = await rfsDir.listEntries();
+        const lowerEntries = new Set(entries.map((entry) => entry.toLowerCase()));
         console.log('[GameRes.lookForGameFiles] Entries in directory:', entries);
         const requiredFiles = ["language.mix", "multi.mix", "ra2.mix"];
-        const hasAllFiles = requiredFiles.every((fileName) => entries.includes(fileName));
+        const hasAllFiles = requiredFiles.every((fileName) => lowerEntries.has(fileName));
         console.log('[GameRes.lookForGameFiles] Required files:', requiredFiles, 'Has all files:', hasAllFiles);
         return hasAllFiles;
     }
@@ -707,15 +708,25 @@ export class GameRes {
             name: string;
             module?: any;
         }[] = [];
-        if (preference === "native" && this.fsAccessLib.support.adapter.native) {
+        if (preference === "native") {
+            // IMPORTANT: Never fall back to IndexedDB when caller specifically requested "native" OPFS!
+            // On plain HTTP LAN origins (http://<LAN-IP>:4000), native OPFS is unavailable; returning
+            // IndexedDB here would trick migrateStorageToNative() into migrating IndexedDB onto itself
+            // and wiping the entire fileSystem database!
+            if (!this.fsAccessLib.support.adapter.native) {
+                throw new NoStorageError("Native OPFS storage is unavailable in this context (e.g. non-HTTPS LAN HTTP).");
+            }
             adaptersToTry.push({ name: "native", module: undefined });
         }
-        if (preference === "fallback" || adaptersToTry.length === 0) {
+        else {
             if (this.fsAccessLib.support.adapter.indexeddb) {
                 adaptersToTry.push({ name: "indexeddb", module: this.fsAccessLib.adapters.indexeddb });
             }
             if (this.fsAccessLib.support.adapter.cache) {
                 adaptersToTry.push({ name: "cache", module: this.fsAccessLib.adapters.cache });
+            }
+            if (adaptersToTry.length === 0 && this.fsAccessLib.support.adapter.native) {
+                adaptersToTry.push({ name: "native", module: undefined });
             }
         }
         for (const adapterInfo of adaptersToTry) {
@@ -738,13 +749,24 @@ export class GameRes {
                         throw checkError;
                     }
                     else if (adapterInfo.name === "indexeddb" && checkError.name === "NotFoundError") {
-                        console.warn("IndexedDB NotFoundError during browser check, attempting reset...");
-                        await new Promise<void>(resolve => {
-                            indexedDB.deleteDatabase("fileSystem");
-                            this.localPrefs.removeItem(StorageKey.GameRes);
-                            console.warn("Reloading page to attempt IndexedDB recovery...");
-                            location.reload();
-                        });
+                        // Guard against infinite deleteDatabase + location.reload() resource wipe loop!
+                        const alreadyRecovered = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('ra2_idb_recovered') === '1';
+                        if (!alreadyRecovered) {
+                            console.warn("IndexedDB NotFoundError during browser check, attempting one-time reset...");
+                            try {
+                                sessionStorage.setItem('ra2_idb_recovered', '1');
+                            }
+                            catch { }
+                            await new Promise<void>(() => {
+                                indexedDB.deleteDatabase("fileSystem");
+                                this.localPrefs.removeItem(StorageKey.GameRes);
+                                console.warn("Reloading page once to attempt IndexedDB recovery...");
+                                location.reload();
+                            });
+                        }
+                        else {
+                            console.warn("IndexedDB NotFoundError persisted after recovery; continuing without wiping storage again.");
+                        }
                     }
                     console.warn(`Browser check for adapter "${adapterInfo.name}" encountered an issue:`, checkError);
                 }

@@ -7,7 +7,7 @@ import { LanRecentPlayRecord } from '@/gui/screen/mainMenu/lan/LanRecentPlay';
 import { RECIPIENT_ALL } from '@/network/gservConfig';
 import { LanMeshSession, LanMeshSnapshot } from '@/network/lan/LanMeshSession';
 import { LanRoomSession, LanRoomSnapshot } from '@/network/lan/LanRoomSession';
-import { DiscoveredLanRoom, LanAutoSignalingClient } from '@/network/lan/LanAutoSignaling';
+import { DiscoveredLanRoom, LanAutoSignalingClient, LanEndpointInfo } from '@/network/lan/LanAutoSignaling';
 import { PregameController } from '@/gui/screen/mainMenu/lobby/PregameController';
 import { QrCodeCard } from '@/gui/screen/mainMenu/lan/component/QrCodeCard';
 import { QrScannerPanel } from '@/gui/screen/mainMenu/lan/component/QrScannerPanel';
@@ -157,6 +157,83 @@ function formatMemberSummary(record: LanRecentPlayRecord): string {
     return `${visibleMembers} · ${record.memberCount} 人`;
 }
 
+async function copyTextSafe(text: string): Promise<boolean> {
+    if (!text) {
+        return false;
+    }
+    try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            await navigator.clipboard.writeText(text);
+            return true;
+        }
+    }
+    catch {
+        // Fallback for non-HTTPS LAN HTTP origins where navigator.clipboard is restricted
+    }
+    try {
+        const textarea = document.createElement('textarea');
+        textarea.value = text;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        textarea.style.pointerEvents = 'none';
+        document.body.appendChild(textarea);
+        textarea.focus();
+        textarea.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(textarea);
+        return ok;
+    }
+    catch {
+        return false;
+    }
+}
+
+function resolvePreferredLanEndpoint(endpoints: LanEndpointInfo[], urls: string[]): { primaryUrl: string; primaryLabel: string; all: LanEndpointInfo[] } {
+    const currentHost = typeof window !== 'undefined' ? window.location.hostname : '';
+    const isVisitingViaLanIp = Boolean(currentHost && currentHost !== 'localhost' && currentHost !== '127.0.0.1' && currentHost !== '::1');
+    const normalized: LanEndpointInfo[] = endpoints.length > 0
+        ? endpoints.slice()
+        : urls.map((url, idx) => ({
+            url,
+            ip: url.replace(/^https?:\/\//, '').split(':')[0],
+            iface: 'LAN',
+            virtual: false,
+            recommended: idx === 0,
+        }));
+
+    if (isVisitingViaLanIp && typeof window !== 'undefined') {
+        const currentOrigin = window.location.origin;
+        const matchIdx = normalized.findIndex((ep) => ep.url === currentOrigin);
+        if (matchIdx > 0) {
+            const [matched] = normalized.splice(matchIdx, 1);
+            normalized.unshift({ ...matched, recommended: true });
+        }
+        else if (matchIdx === -1) {
+            normalized.unshift({
+                url: currentOrigin,
+                ip: currentHost,
+                iface: '当前连接地址',
+                virtual: false,
+                recommended: true,
+            });
+        }
+    }
+
+    const primary = normalized.find((ep) => ep.recommended && !ep.virtual)
+        ?? normalized.find((ep) => !ep.virtual)
+        ?? normalized[0];
+
+    if (!primary) {
+        return { primaryUrl: '', primaryLabel: '', all: [] };
+    }
+    const label = primary.virtual ? `${primary.iface} · 虚拟/VPN` : primary.iface;
+    return {
+        primaryUrl: primary.url,
+        primaryLabel: label,
+        all: normalized,
+    };
+}
+
 export const LanSetup: React.FC<LanSetupProps> = ({
     meshSession,
     roomSession,
@@ -191,16 +268,32 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     const [showAdvancedInvite, setShowAdvancedInvite] = useState(false);
     const [lanSignalConnected, setLanSignalConnected] = useState(false);
     const [lanUrls, setLanUrls] = useState<string[]>([]);
+    const [lanEndpoints, setLanEndpoints] = useState<LanEndpointInfo[]>([]);
+    const [showAllLanUrls, setShowAllLanUrls] = useState(false);
     const [discoveredRooms, setDiscoveredRooms] = useState<DiscoveredLanRoom[]>([]);
     const [autoJoinBusy, setAutoJoinBusy] = useState(false);
-    const [lanUrlCopied, setLanUrlCopied] = useState(false);
+    const [copiedLanUrl, setCopiedLanUrl] = useState<string | null>(null);
     const signalingRef = useRef<LanAutoSignalingClient | null>(null);
     const lastResetNonceRef = useRef(resetNonce);
     const lastInviteNonceRef = useRef(inviteNonce);
     const lastJoinNonceRef = useRef(joinNonce);
     const appMessageLogRef = useRef<any[]>([]);
 
-    const supported = typeof RTCPeerConnection !== 'undefined';
+    const webrtcSupported = typeof RTCPeerConnection !== 'undefined';
+    const supported = webrtcSupported || lanSignalConnected;
+    const lanAddressInfo = useMemo(() => resolvePreferredLanEndpoint(lanEndpoints, lanUrls), [lanEndpoints, lanUrls]);
+
+    const handleCopyLanUrl = (url: string) => {
+        void copyTextSafe(url).then((ok) => {
+            if (ok) {
+                setCopiedLanUrl(url);
+                window.setTimeout(() => setCopiedLanUrl((cur) => (cur === url ? null : cur)), 2000);
+            }
+            else {
+                appendSystemMessage(`请手动复制联机地址：${url}`);
+            }
+        });
+    };
 
     const appendMessage = (message: UiChatMessage) => {
         chatHistory.addChatMessage(message);
@@ -268,14 +361,14 @@ export const LanSetup: React.FC<LanSetupProps> = ({
     }, [chatHistory, meshSession, roomSession, meshSnapshot.self.name]);
 
     useEffect(() => {
-        if (!supported) {
-            return;
-        }
         const client = new LanAutoSignalingClient({
-            onStatusChange: (connected, urls) => {
+            onStatusChange: (connected, urls, endpoints) => {
                 setLanSignalConnected(connected);
                 if (urls.length) {
                     setLanUrls(urls);
+                }
+                if (endpoints.length) {
+                    setLanEndpoints(endpoints);
                 }
             },
             onRoomsUpdate: (rooms) => {
@@ -314,7 +407,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             client.dispose();
             signalingRef.current = null;
         };
-    }, [meshSession, roomSession, supported]);
+    }, [meshSession, roomSession]);
 
     useEffect(() => {
         const client = signalingRef.current;
@@ -322,6 +415,9 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             return;
         }
         if (roomSnapshot.isHost && meshSnapshot.roomId) {
+            void meshSession.attachWsRelayHost(meshSnapshot.roomId).catch((err) => {
+                appendSystemMessage(`局域网中继注册提示：${(err as Error).message}`);
+            });
             client.publishRoom({
                 roomId: meshSnapshot.roomId,
                 hostName: meshSnapshot.self.name,
@@ -335,7 +431,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
         else {
             client.unpublishRoom();
         }
-    }, [lanSignalConnected, meshSnapshot.roomId, meshSnapshot.self.name, roomSnapshot.isHost, roomSnapshot.members.length, roomSnapshot.roomState]);
+    }, [lanSignalConnected, meshSession, meshSnapshot.roomId, meshSnapshot.self.name, roomSnapshot.isHost, roomSnapshot.members.length, roomSnapshot.roomState]);
 
     useEffect(() => {
         if (lastResetNonceRef.current === resetNonce) {
@@ -474,12 +570,12 @@ export const LanSetup: React.FC<LanSetupProps> = ({
             appendSystemMessage('当前没有可复制的二维码内容。');
             return;
         }
-        try {
-            await navigator.clipboard.writeText(meshSnapshot.activeQrPayloadText);
+        const ok = await copyTextSafe(meshSnapshot.activeQrPayloadText);
+        if (ok) {
             setClipboardHint('已复制到剪贴板');
             appendSystemMessage('二维码内容已复制到剪贴板。');
         }
-        catch {
+        else {
             setClipboardHint('复制失败，请手动复制');
             appendSystemMessage('浏览器不允许写入剪贴板，请手动复制。');
         }
@@ -541,18 +637,45 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                     {customMapTransfer.text}
                 </div>
             ) : null}
+            {meshSnapshot.transportMode !== 'idle' ? (
+                <div className="lan-status-chip tone-good">
+                    通道 <strong>{meshSnapshot.transportMode === 'ws-relay' ? '高速局域网中继' : 'WebRTC 直连'}</strong>
+                </div>
+            ) : null}
             {roomSnapshot.roomState?.gameOpts ? (
                 <div className="lan-status-chip tone-good">
                     建造速度 <strong>{roomSnapshot.roomState.gameOpts.buildSpeed ?? 1}x</strong>
                 </div>
             ) : null}
-            {roomSnapshot.isHost && lanUrls.length > 0 ? (
-                <div className="lan-status-chip tone-good" style={{ cursor: 'pointer' }} onClick={() => {
-                    navigator.clipboard?.writeText(lanUrls[0]).catch(() => {});
-                    setLanUrlCopied(true);
-                    window.setTimeout(() => setLanUrlCopied(false), 2000);
-                }}>
-                    跨机地址 <strong>{lanUrls[0]}</strong> {lanUrlCopied ? '✓已复制' : '📋复制'}
+            {roomSnapshot.isHost && lanAddressInfo.primaryUrl ? (
+                <div className="lan-status-chip tone-good" style={{ cursor: 'pointer' }} onClick={() => handleCopyLanUrl(lanAddressInfo.primaryUrl)}>
+                    跨机地址 <strong>{lanAddressInfo.primaryUrl}</strong>
+                    {lanAddressInfo.primaryLabel ? ` (${lanAddressInfo.primaryLabel})` : ''}
+                    {' '}
+                    {copiedLanUrl === lanAddressInfo.primaryUrl ? '✓已复制' : '📋复制'}
+                </div>
+            ) : null}
+            {roomSnapshot.isHost && lanAddressInfo.all.length > 1 ? (
+                <div
+                    className="lan-status-chip"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => setShowAllLanUrls((v) => !v)}
+                >
+                    {showAllLanUrls ? '收起其他网卡' : `切换网卡 (${lanAddressInfo.all.length})`}
+                </div>
+            ) : null}
+            {roomSnapshot.isHost && showAllLanUrls && lanAddressInfo.all.length > 1 ? (
+                <div style={{ width: '100%', display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
+                    {lanAddressInfo.all.map((ep) => (
+                        <div
+                            key={ep.url}
+                            className={`lan-status-chip ${ep.virtual ? 'tone-warn' : 'tone-good'}`}
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => handleCopyLanUrl(ep.url)}
+                        >
+                            {ep.url} ({ep.iface}{ep.virtual ? ' · 虚拟/VPN' : ''}) {copiedLanUrl === ep.url ? '✓' : '📋'}
+                        </div>
+                    ))}
                 </div>
             ) : null}
         </div>
@@ -680,9 +803,9 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                     <strong>{meshSnapshot.self.name}</strong>
                                 </div>
                                 <div className="lan-entry-stat">
-                                    <span>浏览器支持</span>
+                                    <span>联机通道</span>
                                     <strong className={supported ? 'tone-good' : 'tone-bad'}>
-                                        {supported ? 'WebRTC 可用' : '不可用'}
+                                        {lanSignalConnected ? '局域网高速中继可用' : webrtcSupported ? 'WebRTC 可用' : '不可用'}
                                     </strong>
                                 </div>
                                 <div className="lan-entry-stat">
@@ -702,7 +825,7 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                             <h3>🌐 局域网自动发现房间 (Windows ↔ Mac 免扫码直连)</h3>
                             <span>
                                 {lanSignalConnected
-                                    ? `已连接本地局域网服务端${lanUrls[0] ? ` · 好友浏览器访问 ${lanUrls[0]}` : ''}`
+                                    ? `已连接本地局域网高速中继${lanAddressInfo.primaryUrl ? ` · 推荐地址 ${lanAddressInfo.primaryUrl} (${lanAddressInfo.primaryLabel})` : ''}`
                                     : '未检测到本地自动信令服务端，可使用右侧扫码/粘贴方式联机'}
                             </span>
                         </div>
@@ -716,20 +839,44 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                     >
                                         刷新局域网房间
                                     </button>
-                                    {lanUrls[0] ? (
+                                    {lanAddressInfo.primaryUrl ? (
                                         <button
                                             type="button"
                                             className="dialog-button"
-                                            onClick={() => {
-                                                navigator.clipboard?.writeText(lanUrls[0]).catch(() => {});
-                                                setLanUrlCopied(true);
-                                                window.setTimeout(() => setLanUrlCopied(false), 2000);
-                                            }}
+                                            onClick={() => handleCopyLanUrl(lanAddressInfo.primaryUrl)}
                                         >
-                                            {lanUrlCopied ? '✓ 已复制联机网址' : `📋 复制跨机网址 (${lanUrls[0]})`}
+                                            {copiedLanUrl === lanAddressInfo.primaryUrl
+                                                ? '✓ 已复制联机网址'
+                                                : `📋 复制推荐网址 (${lanAddressInfo.primaryUrl})`}
+                                        </button>
+                                    ) : null}
+                                    {lanAddressInfo.all.length > 1 ? (
+                                        <button
+                                            type="button"
+                                            className="dialog-button"
+                                            onClick={() => setShowAllLanUrls((v) => !v)}
+                                        >
+                                            {showAllLanUrls ? '收起全部网卡IP' : `查看全部网卡 (${lanAddressInfo.all.length})`}
                                         </button>
                                     ) : null}
                                 </div>
+                                {showAllLanUrls && lanAddressInfo.all.length > 1 ? (
+                                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', padding: '6px 8px', background: 'rgba(0,0,0,0.28)', borderRadius: '4px' }}>
+                                        {lanAddressInfo.all.map((ep) => (
+                                            <button
+                                                key={ep.url}
+                                                type="button"
+                                                className="dialog-button"
+                                                style={{ fontSize: '12px', opacity: ep.virtual ? 0.72 : 1 }}
+                                                onClick={() => handleCopyLanUrl(ep.url)}
+                                            >
+                                                {ep.recommended ? '★ ' : ''}
+                                                {ep.url} ({ep.iface}{ep.virtual ? ' · 虚拟/VPN' : ''})
+                                                {copiedLanUrl === ep.url ? ' ✓' : ''}
+                                            </button>
+                                        ))}
+                                    </div>
+                                ) : null}
                                 {discoveredRooms.length > 0 ? (
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                                         {discoveredRooms.map((room) => (
@@ -748,28 +895,41 @@ export const LanSetup: React.FC<LanSetupProps> = ({
                                                 <div>
                                                     <strong>{room.hostName} 的房间 ({room.roomId})</strong>
                                                     <div style={{ fontSize: '12px', opacity: 0.85 }}>
-                                                        地图: {room.mapTitle} · 人数: {room.memberCount}/{room.maxPlayers} · 共和国之辉
+                                                        地图: {room.mapTitle} · 人数: {room.memberCount}/{room.maxPlayers} · {room.relayReady !== false ? '高速局域网中继' : 'WebRTC 直连'}
                                                     </div>
                                                 </div>
                                                 <button
                                                     type="button"
                                                     className="dialog-button"
                                                     disabled={autoJoinBusy}
-                                                    onClick={() => {
+                                                    onClick={async () => {
                                                         commitName();
                                                         setAutoJoinBusy(true);
-                                                        signalingRef.current?.requestJoin(room.roomId, meshSession.getSnapshot().self.name);
-                                                        window.setTimeout(() => setAutoJoinBusy(false), 8000);
+                                                        try {
+                                                            if (room.relayReady !== false) {
+                                                                await meshSession.joinWsRelayRoom(room.roomId);
+                                                                setMeshSnapshot(meshSession.getSnapshot());
+                                                                setAutoJoinBusy(false);
+                                                            }
+                                                            else {
+                                                                signalingRef.current?.requestJoin(room.roomId, meshSession.getSnapshot().self.name);
+                                                                window.setTimeout(() => setAutoJoinBusy(false), 8000);
+                                                            }
+                                                        }
+                                                        catch (err) {
+                                                            setAutoJoinBusy(false);
+                                                            appendSystemMessage(`加入房间失败：${(err as Error).message}`);
+                                                        }
                                                     }}
                                                 >
-                                                    {autoJoinBusy ? '正在配对...' : '⚡ 一键加入'}
+                                                    {autoJoinBusy ? '正在连接...' : '⚡ 一键加入'}
                                                 </button>
                                             </div>
                                         ))}
                                     </div>
                                 ) : (
                                     <div className="lan-entry-empty-state">
-                                        当前局域网暂无公开房间。点击右侧「创建房间」即可自动广播给同一 Wi-Fi 下的 Windows/Mac 好友！
+                                        当前局域网暂无公开房间。点击右侧「创建房间」即可自动广播给同一 Wi-Fi 下的 Windows/Mac 好友（内置高速局域网中继，不惧防火墙/mDNS拦截）！
                                     </div>
                                 )}
                             </div>

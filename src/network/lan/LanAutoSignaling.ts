@@ -1,7 +1,14 @@
 // ============================================================
-// Zero-Config Local LAN Auto-Discovery & WebRTC Signaling Client
-// Bridges LanMeshSession Offer/Answer automatically over /ws/lan
+// Zero-Config Local LAN Auto-Discovery, NIC Info & Signaling Client
 // ============================================================
+
+export interface LanEndpointInfo {
+  ip: string;
+  iface: string;
+  url: string;
+  virtual: boolean;
+  recommended: boolean;
+}
 
 export interface DiscoveredLanRoom {
   roomId: string;
@@ -11,10 +18,11 @@ export interface DiscoveredLanRoom {
   memberCount: number;
   maxPlayers: number;
   modName: string;
+  relayReady?: boolean;
 }
 
 export interface LanAutoSignalingCallbacks {
-  onStatusChange?: (connected: boolean, lanUrls: string[]) => void;
+  onStatusChange?: (connected: boolean, lanUrls: string[], lanEndpoints: LanEndpointInfo[]) => void;
   onRoomsUpdate?: (rooms: DiscoveredLanRoom[]) => void;
   onJoinRequest?: (req: { roomId: string; guestClientId: string; guestName: string }) => Promise<string | undefined>;
   onIncomingOffer?: (offer: { roomId: string; hostClientId: string; payload: string }) => Promise<string | undefined>;
@@ -28,6 +36,7 @@ export class LanAutoSignalingClient {
   public connected = false;
   public clientId: string | null = null;
   public lanUrls: string[] = [];
+  public lanEndpoints: LanEndpointInfo[] = [];
   public rooms: DiscoveredLanRoom[] = [];
   private disposed = false;
   private reconnectTimer: number | null = null;
@@ -47,7 +56,7 @@ export class LanAutoSignalingClient {
       ws.onopen = () => {
         this.connected = true;
         this.send({ type: 'list_rooms' });
-        this.cb.onStatusChange?.(true, this.lanUrls);
+        this.cb.onStatusChange?.(true, this.lanUrls, this.lanEndpoints);
       };
 
       ws.onmessage = async (ev) => {
@@ -60,13 +69,15 @@ export class LanAutoSignalingClient {
         if (msg.type === 'welcome') {
           this.clientId = msg.clientId;
           this.lanUrls = msg.lanUrls || [];
+          this.lanEndpoints = msg.lanEndpoints || [];
           this.rooms = msg.rooms || [];
-          this.cb.onStatusChange?.(true, this.lanUrls);
+          this.cb.onStatusChange?.(true, this.lanUrls, this.lanEndpoints);
           this.cb.onRoomsUpdate?.(this.rooms);
         } else if (msg.type === 'rooms_update') {
           this.lanUrls = msg.lanUrls || this.lanUrls;
+          this.lanEndpoints = msg.lanEndpoints || this.lanEndpoints;
           this.rooms = msg.rooms || [];
-          this.cb.onStatusChange?.(true, this.lanUrls);
+          this.cb.onStatusChange?.(true, this.lanUrls, this.lanEndpoints);
           this.cb.onRoomsUpdate?.(this.rooms);
         } else if (msg.type === 'incoming_join_request') {
           try {
@@ -109,7 +120,7 @@ export class LanAutoSignalingClient {
 
       ws.onclose = () => {
         this.connected = false;
-        this.cb.onStatusChange?.(false, this.lanUrls);
+        this.cb.onStatusChange?.(false, this.lanUrls, this.lanEndpoints);
         if (!this.disposed) {
           this.reconnectTimer = window.setTimeout(() => this.connect(), 3000);
         }

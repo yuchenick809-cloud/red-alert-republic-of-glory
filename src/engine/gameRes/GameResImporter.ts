@@ -72,7 +72,9 @@ export class GameResImporter {
         this.sentry = sentry;
     }
     async import(source: ImportSource | undefined, targetRfsRootDir: RealFileSystemDir, onProgress: ImportProgressCallback): Promise<void> {
-        const essentialMixes = ["ra2.mix", "language.mix", "multi.mix", "theme.mix"];
+        // Skip optional theme.mix (77MB WAV->MP3 FFmpeg transcode from unpkg.com) so LAN clients
+        // finish resource import in seconds without hanging or fetching remote FFmpeg binaries!
+        const essentialMixes = ["ra2.mix", "language.mix", "multi.mix"];
         const optionalMixes = new Set(["theme.mix"]);
         const tauntsDirName = Engine.rfsSettings.tauntsDir;
         const S = this.strings;
@@ -350,8 +352,9 @@ export class GameResImporter {
             await this.importMusic(mixVirtualFile, targetMusicDir, (percent) => onProgress(S.get("ts:import_importing_pg", mixFileNameLower, percent.toFixed(0))));
         }
         else if (mixFileNameLower.match(/language\.mix$/)) {
-            onProgress(S.get("ts:import_importing_long", mixFileNameLower));
-            await this.importVideo(mixVirtualFile, targetRfsRootDir);
+            // Optional decorative menu Bink video requires fetching 32MB @ffmpeg/core from unpkg.com;
+            // skip it on LAN/offline/non-secure HTTP so resource import never hangs or aborts.
+            console.info('[GameResImporter] Skipping optional Bink menu video FFmpeg transcode for fast offline/LAN import.');
         }
         else if (mixFileNameLower.match(/ra2\.mix$/)) {
             const splashImageBlob = await this.importSplashImage(mixVirtualFile, targetRfsRootDir);
@@ -427,13 +430,8 @@ export class GameResImporter {
             ffmpeg = await this.createFFmpeg();
         }
         catch (e: any) {
-            if (e.message?.match(/Load failed|Failed to fetch/i)) {
-                const error = new DownloadError("Failed to load FFmpeg for video conversion");
-                (error as any).originalError = e;
-                throw error;
-            }
-            this.sentry?.captureException(new Error("FFmpeg creation failed for video import"));
-            console.error("Skipping video import due to FFmpeg creation failure.", e);
+            // Never abort the entire game asset import just because optional menu video FFmpeg failed!
+            console.warn("Skipping optional menu video import due to FFmpeg unavailability:", e);
             return;
         }
         const langMix = new MixFile(languageMixVirtualFile.stream as DataStream);

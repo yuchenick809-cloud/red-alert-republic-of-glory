@@ -83,6 +83,7 @@ export class LanSetupScreen extends MainMenuScreen {
     private inviteNonce = 0;
     private joinNonce = 0;
     private previewRequestId = 0;
+    private lastPreviewKey?: string;
 
     private readonly meshSession = new LanMeshSession();
     private readonly chatHistory = new ChatHistory();
@@ -448,14 +449,26 @@ export class LanSetupScreen extends MainMenuScreen {
         const roomSnapshot = this.roomSession.getSnapshot();
         const roomState = roomSnapshot.roomState;
         if (!roomState) {
+            this.lastPreviewKey = undefined;
             this.controller.toggleSidebarPreview(false);
             this.controller.setSidebarPreview();
             return;
         }
 
+        const resolvedCustom = this.roomSession.getResolvedCustomMapFile();
+        const previewKey = `${roomState.gameOpts.mapName}|${roomState.gameOpts.mapDigest ?? ''}|${roomSnapshot.isHost ? 'H' : 'G'}|${resolvedCustom ? 'C' : 'O'}`;
+        if (this.lastPreviewKey === previewKey) {
+            return;
+        }
+        // For non-official custom maps on a guest client, wait until map sync finishes rather than fetching /cdn/maps/
+        if (!roomState.gameOpts.mapOfficial && !resolvedCustom && !this.pregameController.getCurrentMapFile()) {
+            return;
+        }
+        this.lastPreviewKey = previewKey;
+
         const requestId = ++this.previewRequestId;
         try {
-            let mapFile = this.roomSession.getResolvedCustomMapFile() ?? this.pregameController.getCurrentMapFile();
+            let mapFile = resolvedCustom ?? this.pregameController.getCurrentMapFile();
             if (!mapFile) {
                 mapFile = await this.mapFileLoader.load(roomState.gameOpts.mapName);
             }
@@ -474,6 +487,7 @@ export class LanSetupScreen extends MainMenuScreen {
             if (requestId !== this.previewRequestId) {
                 return;
             }
+            this.lastPreviewKey = undefined;
             console.warn('[LanSetupScreen] Failed to refresh sidebar preview', error);
             this.controller.setSidebarPreview();
         }
