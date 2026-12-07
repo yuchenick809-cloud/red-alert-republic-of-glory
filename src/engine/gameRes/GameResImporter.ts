@@ -177,6 +177,7 @@ export class GameResImporter {
                 const fileStream = sevenZipModule.FS.open(archiveName, "w+");
                 sevenZipModule.FS.write(fileStream, archiveData, 0, archiveData.byteLength, 0, true);
                 sevenZipModule.FS.close(fileStream);
+                archiveData = new Uint8Array(0);
             }
             catch (e: any) {
                 if (e instanceof DOMException) {

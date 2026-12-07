@@ -348,7 +348,7 @@ export class ModSelScreen extends MainMenuScreen {
         };
         let modMeta: any;
         try {
-            modMeta = await new ModImporter(this.strings, this.messageBoxApi, navigator.storage).import(file, this.modManager.getModDir(), overwrite, onProgress);
+            modMeta = await new ModImporter(this.strings, this.messageBoxApi, (navigator.storage ?? {}) as any).import(file, this.modManager.getModDir(), overwrite, onProgress);
         }
         finally {
             this.messageBoxApi.destroy();

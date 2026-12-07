@@ -719,14 +719,19 @@ export class GameRes {
             adaptersToTry.push({ name: "native", module: undefined });
         }
         else {
-            if (this.fsAccessLib.support.adapter.indexeddb) {
+            const indexedDbSupported = this.fsAccessLib.support.adapter.indexeddb ??
+                (typeof indexedDB !== 'undefined');
+            if (indexedDbSupported && this.fsAccessLib.adapters.indexeddb) {
                 adaptersToTry.push({ name: "indexeddb", module: this.fsAccessLib.adapters.indexeddb });
             }
-            if (this.fsAccessLib.support.adapter.cache) {
+            if (this.fsAccessLib.support.adapter.cache && this.fsAccessLib.adapters.cache) {
                 adaptersToTry.push({ name: "cache", module: this.fsAccessLib.adapters.cache });
             }
-            if (adaptersToTry.length === 0 && this.fsAccessLib.support.adapter.native) {
+            if (this.fsAccessLib.support.adapter.native) {
                 adaptersToTry.push({ name: "native", module: undefined });
+            }
+            if (this.fsAccessLib.adapters.memory) {
+                adaptersToTry.push({ name: "memory", module: this.fsAccessLib.adapters.memory });
             }
         }
         for (const adapterInfo of adaptersToTry) {
@@ -738,9 +743,21 @@ export class GameRes {
                     if (typeof testFile.createWritable !== 'function') {
                         throw new Error("createWritable is not supported on this file handle.");
                     }
+                    const writable = await testFile.createWritable();
+                    await writable.write(new Uint8Array([1]));
+                    await writable.close();
                     const actualFile = await testFile.getFile();
+                    if (actualFile.size !== 1) {
+                        throw new Error(`Storage probe readback mismatch (expected 1 byte, got ${actualFile.size}).`);
+                    }
                     if (actualFile.name !== testFile.name) {
                         console.warn("Browser check: FileHandle.name and File.name mismatch. Polyfill might be needed.");
+                    }
+                    if (adapterInfo.name === "indexeddb") {
+                        try {
+                            sessionStorage.removeItem('ra2_idb_recovered');
+                        }
+                        catch { }
                     }
                 }
                 catch (checkError: any) {
@@ -765,10 +782,11 @@ export class GameRes {
                             });
                         }
                         else {
-                            console.warn("IndexedDB NotFoundError persisted after recovery; continuing without wiping storage again.");
+                            console.warn("IndexedDB NotFoundError persisted after recovery; falling back to next adapter.");
                         }
                     }
-                    console.warn(`Browser check for adapter "${adapterInfo.name}" encountered an issue:`, checkError);
+                    console.warn(`Browser check for adapter "${adapterInfo.name}" failed, trying next adapter:`, checkError);
+                    throw checkError;
                 }
                 finally {
                     try {

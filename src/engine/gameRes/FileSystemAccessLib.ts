@@ -1,11 +1,14 @@
 export interface FileSystemAccessAdapterSupport {
     native?: boolean;
+    indexeddb?: boolean;
     cache?: boolean;
+    memory?: boolean;
     [key: string]: any;
 }
 export interface FileSystemAccessAdapters {
     indexeddb?: any;
     cache?: any;
+    memory?: any;
     [key: string]: any;
 }
 export interface FileSystemAccessLib {
